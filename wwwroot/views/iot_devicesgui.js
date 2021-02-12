@@ -46,7 +46,7 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, s
             else if (lMsg.operationtxt == "update")
                 $rootScope.log(myscope, 'SignalR', "An item updated", null, pMessage, "info");
 
-            lItem = $rootScope.iot_devices.find(dev => dev.id == lMsg.id);
+            lItem = $rootScope.iot_devices.find(i => i.id == lMsg.id);
             if (lItem === undefined) {
                 if (lMsg.operationtxt == "update") {
                     $rootScope.showerror(myscope, 'loadData', {
@@ -63,7 +63,7 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, s
 
         if (lMsg.operationtxt == "delete") {
             $rootScope.log(myscope, 'SignalR', "An item deleted", null, pMessage, "info");
-            lItem = $rootScope.iot_devices.find(dev => dev.id == lMsg.id);
+            lItem = $rootScope.iot_devices.find(i => i.id == lMsg.id);
             if (lItem === undefined) {
                 $rootScope.showerror(myscope, 'loadData', {
                     status: 500, statusText: 'DeletedRecordNotFound: ' + lMsg.id
@@ -86,7 +86,7 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, s
             for (lIndex = lItem.index; lIndex < $rootScope.iot_devices.length; lIndex++)
                 $rootScope.iot_devices[lIndex].index = lIndex;
             if ($rootScope.iot_devices.length > 0)
-                $rootScope.model_iot_device.loadRecord(0);
+                $rootScope.model_iot_device.loadRecord(0); // reload any record to refresh the view
             else
                 $rootScope.iot_devices = null;
         };
@@ -265,136 +265,8 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, s
 
 });
 
-app.service('model_iot_sample', function ($rootScope, $http) {
-    $rootScope.model_iot_sample = { packageName: 'model_iot_sample' };
-    var myscope = $rootScope.model_iot_sample;
 
-    $rootScope.model_iot_sample.loaded = false;
-    $rootScope.model_iot_sample.loading = false;
-
-    function indexDevice(pItem) {
-        if (!pItem.deviceid) {
-            pItem.xdevice = null;
-            return;
-        }
-
-        if (pItem.xdevice && (pItem.xdevice.id == pItem.deviceid))
-            return;
-
-        pItem.xdevice = $rootScope.iot_devices.find(dev => dev.id == pItem.deviceid);
-        if (!pItem.xdevice) {
-            // item not found in the collection
-            // call add_new_item and connect it to the new one
-            // or raise an error
-            $rootScope.showerror(myscope, 'indexDevice', null);
-        }
-
-        if (!pItem.xdevice.xsamples)
-            pItem.xdevice.xsamples = [];
-        pItem.xdevice.xsamples.push(pItem);
-    };
-
-    function indexDevices() {
-        angular.forEach($rootScope.iot_samples, function (lItem, lIndex) {
-            indexDevice(lItem);
-        });
-    };
-
-    $rootScope.model_iot_sample.postImport = function (pIndex) {
-        var lItem = $rootScope.iot_samples[pIndex];
-        lItem.index = pIndex;
-        // add another calculations
-    };
-
-    $rootScope.model_iot_sample.loadData = function (pForce) {
-        if ($rootScope.model_iot_sample.loaded) {
-            if (!pForce)  // avoid double-loading
-                return;
-            else {
-                // delete all relations to the entity from the model - data are fe-fetched from the database;             
-                angular.forEach($rootScope.iot_devices, function (lItem, lIndex) {
-                    lItem.xsamples = [];
-                });
-                angular.forEach($rootScope.iot_calendardays, function (lItem, lIndex) {
-                    lItem.xsamples = [];
-                });
-            }
-        };
-        if ($rootScope.model_iot_sample.loading) {
-                return;
-        };
-
-        $rootScope.model_iot_sample.loading = true;
-
-        $rootScope.iot_samples = null;
-
-        $rootScope.log(myscope, 'loadData', "start loading samples", null, null, "info");
-        $http({
-            headers: { "Content-Type": "application/json" },
-            url: $rootScope.ApiAddress + "api/iot_sample",
-            withCredentials: true,
-            method: 'GET'
-        })
-            .then(function success(response) {
-                $rootScope.iot_samples = response.data;
-                $rootScope.log(myscope, 'loadData', "start indexing samples", null, null, "info");
-                angular.forEach($rootScope.iot_samples, function (item, lIndex) {
-                    $rootScope.model_iot_sample.postImport(lIndex);
-                });
-
-                // load master table(s) and create relations
-                if ($rootScope.model_iot_device.loaded) {
-                    $rootScope.log(myscope, 'loadData', "model_iot_device.has already been loaded", null, null, "info");
-                    indexDevices();
-                }
-                else
-                    $rootScope.$on('model_iot_device.loaded', function () {
-                        $rootScope.log(myscope, 'loadData', "model_iot_device.loaded", null, null, "success");                        
-                        indexDevices();
-                    });
-
-                $rootScope.model_iot_sample.loaded = true;
-                $rootScope.model_iot_sample.loading = false;
-                $rootScope.$broadcast('model_iot_sample.loaded');
-                $rootScope.log(myscope, 'loadData', "samples loaded and indexed", null, null, "success");
-
-            }, function error(error) {
-                $rootScope.showerror(myscope, 'loadData', error);
-                $rootScope.model_iot_sample.loading = false;
-            });
-    };
-
-    $rootScope.model_iot_sample.loadRecord = function (pIndex) {
-        var lItem = $rootScope.iot_samples[pIndex];
-        var lId = lItem.id;
-        if (lItem.xdevice)
-            // remove the record from list of samples
-            angular.forEach(lItem.xdevice.xsamples, function (sample, sampleindex) {
-                if (sample.id == lId) {
-                    lItem.xdevice.xsamples.splice(sampleindex, 1); // remove sample from array
-                }
-            });
-
-        $rootScope.iot_samples[pIndex] = null;
-
-        $http({
-            headers: { "Content-Type": "application/json" },
-            url: $rootScope.ApiAddress + "api/iot_sample/" + lId,
-            withCredentials: true,
-            method: 'GET'
-        })
-            .then(function success(response) {
-                $rootScope.iot_samples[pIndex] = response.data;
-                $rootScope.model_iot_sample.postImport(pIndex);
-                indexDevice($rootScope.iot_samples[pIndex]);
-            }, function error(error) {
-                $rootScope.showerror(myscope, 'loadRecord', error);
-            });
-    };
-
-});
-
-app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $rootScope, $q, multiline, guialert, ker_reference, model_iot_device, /*$uibModalInstance, */$route) {
+app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $rootScope, $q, multiline, guialert, ker_reference, model_iot_device, /*$uibModalInstance, */$route, $filter) {
     $scope.controllerName = 'iot_devicecontroller';
     $scope.packageName = $scope.controllerName;
     var myscope = $scope;
@@ -451,6 +323,38 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
     console.log("parent watchers", $scope.parent ? $scope.parent.$$watchers.length : 0)
     */
 
+    // pagination defaults
+    $scope.totalItems = 0;
+    $scope.currentPage = 1;
+    $scope.itemsPerPage = $rootScope.itemsPerPage;
+    $scope.maxSize = $rootScope.maxSize; //Number of pager buttons to show
+
+
+    $scope.calcTotalItems = function (pFilteredDataLength) {
+        $scope.totalItems = pFilteredDataLength;
+        return null;
+    }
+
+    $scope.testEmptyTable = function (pTableID) {
+
+        //$scope.currentPage = pCurrentPage;
+        var myTab = document.getElementById(pTableID);
+        if (!myTab) {
+            //$rootScope.log(myscope, 'testEmptyTable', 'testEmptyTable: ' + pTableID, null, null, 'error');
+            return null;
+        }
+
+        var lItems = myTab.rows.length - 1;
+        //$rootScope.log(myscope, 'testEmptyTable', 'testEmptyTable: ' + lItems, null, null, 'info');
+        if (lItems == 0)
+            $scope.totalItems = 0;       
+    }
+
+
+    $scope.pageChanged = function (pCurrentPage) {
+        $scope.currentPage = pCurrentPage;
+        //$rootScope.log(myscope, 'pageChanged', 'Page changed to: '+ $scope.currentPage, null, null, 'info');                    
+    };
 
     $scope.loadData = function (pForce) {
         $rootScope.resetSelection($scope.listid);
@@ -461,6 +365,7 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
     $rootScope.$watchCollection("iot_devices", function () {
         $rootScope.log(myscope, "$watchCollection", "*** data changed ***", null, null, "info");           
         $rootScope.checkSelectedRows($scope.listid, $rootScope.iot_devices);
+        $scope.pageChanged($scope.currentPage);
     }, true);
 
     $scope.filterMasterdevices= function (item) {
