@@ -29,6 +29,9 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
         if (!pItem.xdevice.xsamples)
             pItem.xdevice.xsamples = [];
         pItem.xdevice.xsamples.push(pItem);
+        if ((!pItem.xdevice.xlastsample) ||
+            pItem.xdevice.xlastsample.timestamp < pItem.timestamp)
+            pItem.xdevice.xlastsample = pItem;
     };
 
     function indexDevices() {
