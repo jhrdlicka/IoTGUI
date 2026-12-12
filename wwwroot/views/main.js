@@ -17,7 +17,8 @@ app.controller('mainController', function ($scope, $http, $filter, $uibModal, $c
 //    $rootScope.isAuthorized = $cookies.get(".AspNetCore.Cookies");
     var token = $.urlParam("token");
     if (token && !$rootScope.isAuthorized) {
-//        $cookies.put(".AspNetCore.Cookies", token);
+        var expires = Date.now() + (30 * 24 * 60 * 60 * 1000);
+        localStorage.setItem('iotgui_auth', JSON.stringify({ expires: expires }));
         $rootScope.isAuthorized = true;
     }
 //    else // dirty hack!!!
@@ -31,23 +32,16 @@ app.controller('mainController', function ($scope, $http, $filter, $uibModal, $c
 
 
     $scope.googleLogout = function () {
-
-        const url = "http://accounts.google.com/Logout?redirectUrl=" + encodeURIComponent(window.location.href);
-
-        window.open(url);
-//        window.location.replace(url);
-
-//        $location.search('token', null);
-
-//        var auth2 = gapi.auth2.getAuthInstance();
-//        auth2.signOut().then(function ()
-//        myAuth.signOut().then(function ()
-//        {
-            $cookies.remove(".AspNetCore.Cookies");
+        // Sign out server-side session on IoTAPI first, then clear local state
+        $http({
+            method: 'GET',
+            url: $rootScope.ApiAddress + 'account/google-logout',
+            withCredentials: true
+        }).finally(function () {
+            localStorage.removeItem('iotgui_auth');
+            $cookies.remove('.AspNetCore.Cookies');
             $rootScope.isAuthorized = false;
-//        }, (error) => {
-//            console.log("error:", error);
-//        });
+        });
     }
 
     $scope.testAuthorize = function () {

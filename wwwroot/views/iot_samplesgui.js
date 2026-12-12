@@ -66,7 +66,7 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
             }
             else
                 lIndex = lItem.index;
-            $rootScope.model_iot_sample.loadRecord(lIndex);
+            $rootScope.model_iot_sample.loadRecord(lIndex, null);
         };
 
         if (lMsg.operationtxt == "delete") {
@@ -96,7 +96,7 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
             for (lIndex = lItem.index; lIndex < $rootScope.iot_samples.length; lIndex++)
                 $rootScope.iot_samples[lIndex].index = lIndex;
             if ($rootScope.iot_samples.length > 0)
-                $rootScope.model_iot_sample.loadRecord(0);   // reload any record to refresh the view
+                $rootScope.model_iot_sample.loadRecord(0, null);   // reload any record to refresh the view
             else
                 $rootScope.iot_samples = null;
         };
@@ -189,7 +189,42 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
             });
     };
 
-    $rootScope.model_iot_sample.loadRecord = function (pIndex) {
+
+    $rootScope.model_iot_sample.load_DeviceDay = function (pDeviceIndex, pDayFrom, pDayTo) {
+        var lResult = [];
+        $rootScope.log(myscope, 'loadData', "start loading additional samples", null, null, "info");
+
+        $http({
+            headers: { "Content-Type": "application/json" },
+            url: $rootScope.ApiAddress + "api/iot_sample/devicecodedate/" + $rootScope.iot_devices[pDeviceIndex].code + "/" + pDayFrom + "/" + pDayTo,
+            withCredentials: true,
+            method: 'GET'
+        })
+            .then(function success(response) {
+                lResult = response.data;
+                $rootScope.log(myscope, 'load_DeviceDay', "start indexing samples", null, null, "info");
+                angular.forEach(lResult, function (item, lIndex) {
+                    // find item and reindex it
+                    lItem = $rootScope.iot_samples.find(i => i.id == item.id);
+                    if (lItem === undefined) {
+                        lIndex = $rootScope.iot_samples.push({ id: item.id }) - 1;
+                        $rootScope.iot_samples[lIndex].index = lIndex;
+                    }
+                    else
+                        lIndex = lItem.index;
+                    $rootScope.model_iot_sample.loadRecord(lIndex, item);
+                });
+
+                $rootScope.log(myscope, 'load_DeviceDay', "samples loaded and indexed", null, null, "success");
+
+            }, function error(error) {
+                    $rootScope.showerror(myscope, 'load_DeviceDay', error);
+
+            });
+
+    }
+
+    $rootScope.model_iot_sample.loadRecord = function (pIndex, pNewRecord) {
         var lItem = $rootScope.iot_samples[pIndex];
         var lId = lItem.id;
         if (lItem.xdevice)
@@ -214,26 +249,37 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
         //var lxsamples = $rootScope.iot_devices[pIndex].xsamples;
 
         //$rootScope.iot_samples[pIndex] = null;
+        if (!pNewRecord) {
+            $http({
+                headers: { "Content-Type": "application/json" },
+                url: $rootScope.ApiAddress + "api/iot_sample/" + lId,
+                withCredentials: true,
+                method: 'GET'
+            })
+                .then(function success(response) {
+                    $rootScope.iot_samples[pIndex] = response.data;
+                    // restore subitems
+                    //$rootScope.iot_devices[pIndex].xsubdevices = lxsubdevices;
+                    //$rootScope.iot_devices[pIndex].xtasks = lxtasks;
+                    //$rootScope.iot_devices[pIndex].xsamples = lxsamples;
 
-        $http({
-            headers: { "Content-Type": "application/json" },
-            url: $rootScope.ApiAddress + "api/iot_sample/" + lId,
-            withCredentials: true,
-            method: 'GET'
-        })
-            .then(function success(response) {
-                $rootScope.iot_samples[pIndex] = response.data;
-                // restore subitems
-                //$rootScope.iot_devices[pIndex].xsubdevices = lxsubdevices;
-                //$rootScope.iot_devices[pIndex].xtasks = lxtasks;
-                //$rootScope.iot_devices[pIndex].xsamples = lxsamples;
+                    $rootScope.model_iot_sample.postImport(pIndex);
+                    indexDevice($rootScope.iot_samples[pIndex]);
+                    //                indexCalendarday($rootScope.iot_samples[pIndex]);
+                }, function error(error) {
+                    $rootScope.showerror(myscope, 'loadRecord', error);
+                });
+        }
+        else {
+            $rootScope.iot_samples[pIndex] = pNewRecord;
+            // restore subitems
+            //$rootScope.iot_devices[pIndex].xsubdevices = lxsubdevices;
+            //$rootScope.iot_devices[pIndex].xtasks = lxtasks;
+            //$rootScope.iot_devices[pIndex].xsamples = lxsamples;
 
-                $rootScope.model_iot_sample.postImport(pIndex);
-                indexDevice($rootScope.iot_samples[pIndex]);
-//                indexCalendarday($rootScope.iot_samples[pIndex]);
-            }, function error(error) {
-                $rootScope.showerror(myscope, 'loadRecord', error);
-            });
+            $rootScope.model_iot_sample.postImport(pIndex);
+            indexDevice($rootScope.iot_samples[pIndex]);
+        }
     };
 
     $rootScope.model_iot_sample.delete = function (pItems) {

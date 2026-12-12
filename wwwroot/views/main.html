@@ -1,9 +1,9 @@
 ﻿
-<div class="container">
+<div class="container col-md-12">
     <div class="row">
         <div class="col-md-12">
             <h1 id="tableLabel">
-                
+
 
                 <span class="pull-right">
                     <button class="btn btn-sm btn-danger" ng-click="googleLogin()" ng-if="!isAuthorized">Google Login</button>
@@ -14,18 +14,36 @@
         </div>
     </div>
 
-    <div class="row">
+    <div class="row" ng-if="!isAuthorized">
         <div class="col-md-12" ng-if="!isAuthorized">
-            <img src="views\Logo2.png" align="middle" width="100%">
+            <img src="views\Logo2.png" align="middle" style="max-width: 200px">
 
-        </div>
-        <div class="col-md-12" ng-if="isAuthorized">
-            <h1>Dashboard</h1>
-            
         </div>
 
     </div>
 
+
+    <div class="row" ng-if="isAuthorized">
+        <!--
+    <div class="row">
+        <div class="col-md-12" style="min-width:800px">
+            <div ng-include="'views/iot_lightsparking.html'" ng-controller="iot_deviceparkingspotcontroller" class="col-md-6" style="min-width:1000px"></div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="container col-md-12">
+            <div class="col-md-6" style="min-width:800px">
+                <div ng-include="'views/iot_devicesgui.html'" ng-controller="iot_devicecontroller" class="col-md-6" style="min-width:1000px"></div>
+            </div>
+        </div>
+    </div>
+
+        <div ng-include="'views/iot_devicesgui.html'" ng-controller="iot_devicecontroller"></div>
+
+        -->
+        Dashboard
+    </div>
+
+
 </div>
-
-

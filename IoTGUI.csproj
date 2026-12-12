@@ -19,6 +19,13 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="5.6.3" />
     <PackageReference Include="toastr" Version="2.1.1" />
   </ItemGroup>
-
+  <Target Name="UpdateCacheBustVersion" BeforeTargets="BeforePublish">
+    <PropertyGroup>
+      <CacheBustVersion>$([System.DateTime]::UtcNow.ToString("yyyyMMddHHmm"))</CacheBustVersion>
+      <IndexHtmlPath>$(MSBuildProjectDirectory)\wwwroot\index.html</IndexHtmlPath>
+    </PropertyGroup>
+    <Message Text="Cache-busting version: $(CacheBustVersion)" Importance="high" />
+    <Exec Command="powershell -NoProfile -Command &quot;(Get-Content '$(IndexHtmlPath)' -Raw) -replace '\?v=\d+', '?v=$(CacheBustVersion)' | Set-Content '$(IndexHtmlPath)' -NoNewline&quot;" />
+  </Target>
 
 </Project>

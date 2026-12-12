@@ -45,10 +45,17 @@ app.run(function ($rootScope, $cookies, $http, $window, $locale) {
     $rootScope.itemsPerPage = 20; 
     $rootScope.maxSize = 5; //Number of pager buttons to show
 
+    var _authData = JSON.parse(localStorage.getItem('iotgui_auth') || 'null');
+    $rootScope.isAuthorized = !!(_authData && _authData.expires > Date.now());
 
-    $rootScope.isAuthorized = $cookies.get(".AspNetCore.Cookies");
-    // security hack!!!
-   // $rootScope.isAuthorized = true;
+    console.log('IsAuthorized (localStorage)', $rootScope.isAuthorized);
+
+    function _storeAuth() {
+        var expires = Date.now() + (30 * 24 * 60 * 60 * 1000);
+        localStorage.setItem('iotgui_auth', JSON.stringify({ expires: expires }));
+        $rootScope.isAuthorized = true;
+        console.log('IsAuthorized (IoTAPI session verified)', true);
+    }
 
     $rootScope.dateCheckClick = function (pOldValue) {
         var lToday = new Date();
@@ -63,16 +70,25 @@ app.run(function ($rootScope, $cookies, $http, $window, $locale) {
         method: 'GET',
         url: '/api/Configuration/ConfigurationData'
     }).then(function successCallback(response) {
-        // this callback will be called asynchronously
-        // when the response is available
         $rootScope.ApiAddress = response.data.ApiAddress;
-        console.log("ApiAddress", $rootScope.ApiAddress);     
+        console.log('ApiAddress', $rootScope.ApiAddress);
         $rootScope.CLIENT_ID = response.data.CLIENT_ID;
         $rootScope.API_KEY = response.data.API_KEY;
 
+        // if localStorage has no valid auth, try to verify existing IoTAPI session cookie
+        if (!$rootScope.isAuthorized) {
+            $http({
+                method: 'GET',
+                url: $rootScope.ApiAddress + 'api/TestAuthorize',
+                withCredentials: true
+            }).then(function () {
+                _storeAuth();
+            }, function () {
+                console.log('IoTAPI session not valid, login required');
+            });
+        }
+
     }, function errorCallback(response) {
-        // called asynchronously if an error occurs
-        // or server returns response with an error status.
     });
 
 
@@ -120,11 +136,6 @@ app.config(['$routeProvider', function ($routeProvider, $rootScope) {
         .when("/", { templateUrl: "views/main.html", controller: "mainController" })
         // Pages
         .when("/fetch", { templateUrl: "views/fetch-data.html", controller: "fetchDataController" })
-        .when("/pcm_customers", { templateUrl: "views/pcm_customersgui.html", controller: "pcm_customercontroller" })
-        .when("/pcm_calevents", { templateUrl: "views/pcm_caleventsgui.html", controller: "pcm_caleventcontroller" })
-        .when("/pcm_orders", { templateUrl: "views/pcm_ordersgui.html", controller: "pcm_ordercontroller" })
-        .when("/pcm_invoices", { templateUrl: "views/pcm_invoicesgui.html", controller: "pcm_invoicecontroller" })
-        .when("/pcm_payments", { templateUrl: "views/pcm_paymentsgui.html", controller: "pcm_paymentcontroller" })
         .when("/ker_reftabs", { templateUrl: "views/ker_reftabsgui.html", controller: "ker_reftabcontroller" })
         .when("/ker_references", { templateUrl: "views/ker_referencesgui.html", controller: "ker_referencecontroller" })
         .when("/iot_devices", { mode:"list", templateUrl: "views/iot_devicesgui.html", controller: "iot_devicecontroller" })
@@ -133,7 +144,6 @@ app.config(['$routeProvider', function ($routeProvider, $rootScope) {
         .when("/lights", { templateUrl: "views/iot_lightsparking.html", controller: "iot_deviceparkingspotcontroller" })
         // else 404
         .otherwise("/404", { templateUrl: "views/shared/404.html", controller: "commonController" });
-
 }]);
 
 app.config(['$httpProvider', function ($httpProvider) {

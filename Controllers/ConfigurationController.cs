@@ -19,11 +19,14 @@ namespace IoT_GUI.Controllers
         [HttpGet("[action]")]
         public IActionResult ConfigurationData()
         {
+            var clientId = _configuration["CLIENT_ID"] ?? _configuration["Google:ClientId"];
+            var apiKey = _configuration["API_KEY"] ?? _configuration["Google:ApiKey"];
+
             return Ok(new Dictionary<string, string>
         {
             { "ApiAddress", _configuration["ApiAddress"] },
-            { "CLIENT_ID", _configuration["CLIENT_ID"] },
-            { "API_KEY", _configuration["API_KEY"] }
+            { "CLIENT_ID", clientId },
+            { "API_KEY", apiKey }
         });
         }
     }

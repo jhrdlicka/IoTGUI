@@ -32,6 +32,12 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
     }
 
 
+    $rootScope.model_iot_device.serverUpdateHubMsgIgnore = function (pMessage) {
+        // temporarily ignoring iot_log 
+        $rootScope.log(myscope, 'loadData', "received SignalR message: ", pMessage, null, null);
+        //var i = 1;
+    }
+
     $rootScope.model_iot_device.serverUpdateHubMsgResolve = function(pMessage) {
         $rootScope.log(myscope, 'loadData', "received SignalR message: ", pMessage, null, null);
         //            $rootScope.showtoast("info", pMessage, "received SignalR message: ");
@@ -118,6 +124,7 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
         // initialize SignalR incremental updates
         $rootScope.serverUpdateHub.init();
         $rootScope.serverUpdateHub.connection.on("iot_device", function (pMessage) { $rootScope.model_iot_device.serverUpdateHubMsgResolve(pMessage) });
+        $rootScope.serverUpdateHub.connection.on("iot_log", function (pMessage) { $rootScope.model_iot_device.serverUpdateHubMsgIgnore(pMessage) });
 
         $http({
             headers: { "Content-Type": "application/json" },
@@ -138,8 +145,8 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
                 $rootScope.$broadcast('model_iot_device.loaded');
 
                 // load sub-entities
-                $rootScope.model_iot_sample.loadData();
-                $rootScope.model_iot_task.loadData();
+                $rootScope.model_iot_sample.loadData(pForce);
+                $rootScope.model_iot_task.loadData(pForce);
 
             }, function error(error) {
                     $rootScope.showerror(myscope, 'loadData', error);
@@ -275,6 +282,48 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
         });
     };
 
+    $rootScope.model_iot_device.switchon = function (pItems) {
+
+        var lItem;
+
+        angular.forEach(pItems, function (item, index) {
+            lItem = $rootScope.iot_devices.find(i => i.id == item.id);
+
+            $http({
+                headers: { "Content-Type": "application/json" },
+                url: $rootScope.ApiAddress + "api/iot_task/switchon/" + lItem.code,
+                withCredentials: true,
+                method: 'POST'
+            })
+                .then(function success(response) {
+                    //
+                }, function error(error) {
+                    $rootScope.showerror(myscope, 'switchon', error);
+                });
+        });
+    };
+
+    $rootScope.model_iot_device.switchoff = function (pItems) {
+
+        var lItem;
+
+        angular.forEach(pItems, function (item, index) {
+            lItem = $rootScope.iot_devices.find(i => i.id == item.id);
+
+            $http({
+                headers: { "Content-Type": "application/json" },
+                url: $rootScope.ApiAddress + "api/iot_task/switchoff/" + lItem.code,
+                withCredentials: true,
+                method: 'POST'
+            })
+                .then(function success(response) {
+                    //
+                }, function error(error) {
+                    $rootScope.showerror(myscope, 'switchoff', error);
+                });
+        });
+    };
+
 });
 
 
@@ -381,6 +430,11 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
         $scope.pageChanged($scope.currentPage);
     }, true);
 
+    $scope.$watchCollection("iot_samples", function () {
+        $rootScope.log(myscope, "$watchCollection", "*** refreshing graph ***", null, null, null);           
+        $scope.refreshdetail(true);
+    }, true);
+
     $scope.filterMasterdevices= function (item) {
         var dispfield = document.getElementById('displaymasterdevices.' + $scope.listid);
         if (!dispfield)
@@ -439,6 +493,54 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
         return l_result;
     };
 
+    $scope.fetchPrevDay = function () {
+
+        lItems = $rootScope.getSelectedRows($scope.listid, $rootScope.iot_devices);
+        if (lItems.length == 0) {
+            $rootScope.showalert("error", "FetchPrevDay", "No records selected!")
+            return;
+        }
+
+        angular.forEach(lItems, function (lDevice, index) {
+            lSamples_Device = $rootScope.iot_samples.filter((i) => i.xdevice.code === lDevice.code);
+
+            /*
+            lDay = lSamples_Device.reduce(function (a, b) { return a.xcalendarday.date < a.xcalendarday.date ? a : b; });
+
+            if (!lDay) {
+                lDayDate = new Date();
+            }
+            else {
+                lDayDate = new Date(lDay + "T00:00:00+01:00"); // "2020-01-01T00:00:00+01:00"
+                lDayDate.setDate(lDayDate.getDate() - 1);
+            };
+            lDay = lDayDate.getFullYear() + '-' + ('0' + (lDayDate.getMonth() + 1)).slice(-2) + '-' + ('0' + lDayDate.getDate()).slice(-2);
+            */
+            if ((!lSamples_Device) || (lSamples_Device.length == 0))
+                lDayStringTo = null;
+            else
+               lDayStringTo = lSamples_Device.reduce(function (a, b) { return a.timestamp < b.timestamp ? a : b; }).timestamp;
+            if (!lDayStringTo) {
+                lDayDateTo = new Date();
+            } else {
+                lDayDateTo = new Date(lDayStringTo);
+            }
+//            lDayDateFrom = new Date(lDayDateTo);
+//            lTemp = lDayDateFrom.getDate();
+            lDayDateFrom = new Date();
+            lDayDateFrom.setDate(lDayDateTo.getDate() - 1);
+
+            lDayTo = lDayDateTo.getFullYear() + '-' + ('0' + (lDayDateTo.getMonth() + 1)).slice(-2) + '-' + ('0' + lDayDateTo.getDate()).slice(-2);
+            lDayFrom = lDayDateFrom.getFullYear() + '-' + ('0' + (lDayDateFrom.getMonth() + 1)).slice(-2) + '-' + ('0' + lDayDateFrom.getDate()).slice(-2);
+
+
+            $rootScope.model_iot_sample.load_DeviceDay(lDevice.index, lDayFrom, lDayTo);
+        });
+
+
+
+
+    };
 
 
     function i_connecttomasterdevice(pMasterdevices) {
@@ -597,8 +699,38 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
 
         $rootScope.model_iot_device.delete(lItems);
     };
+
+    $scope.switchon = function () {
+        lItems = $rootScope.getSelectedRows($scope.listid, $rootScope.iot_devices);
+        if (lItems.length == 0) {
+            $rootScope.showalert("error", "Switch ON", "No records selected!")
+            return;
+        }
+
+        if (!$rootScope.showalert("confirm", "Switch ON", "Switch ON " + lItems.length + " devices?"))
+            return;
+
+        //        $rootScope.resetSelection($scope.listid);
+
+        $rootScope.model_iot_device.switchon(lItems);
+    };
+
+    $scope.switchoff = function () {
+        lItems = $rootScope.getSelectedRows($scope.listid, $rootScope.iot_devices);
+        if (lItems.length == 0) {
+            $rootScope.showalert("error", "Switch OFF", "No records selected!")
+            return;
+        }
+
+        if (!$rootScope.showalert("confirm", "Switch OFF", "Switch OFF " + lItems.length + " devices?"))
+            return;
+
+        //        $rootScope.resetSelection($scope.listid);
+
+        $rootScope.model_iot_device.switchoff(lItems);
+    };
    
-    $scope.refreshdetail = function () {
+    $scope.refreshdetail = function (pRedraw) {
 
 /*
         $scope.selectediot_device = null;
@@ -675,7 +807,14 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
 
             });
 
-            Plotly.newPlot(lGraph, lTraces, lLayout);
+//            Plotly.newPlot(lGraph, lTraces, lLayout);
+
+            if (!pRedraw) {
+                Plotly.newPlot(lGraph, lTraces, lLayout);
+            }
+            else {
+                Plotly.react(lGraph, lTraces, lLayout);
+            }
         }
 
 

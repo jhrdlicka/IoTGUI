@@ -47,7 +47,7 @@
                     <tbody>
                         <tr ng-repeat="iot_device in filteredData = (iot_devices |filter: searchText |filter: filterMasterdevices)| limitTo:itemsPerPage:itemsPerPage*(currentPage-1)"
                             ng-dblclick="edit()"
-                            ng-click="selectRow(listid, $event, iot_device.index, multilineallowed, iot_device.id);refreshdetail()"
+                            ng-click="selectRow(listid, $event, iot_device.index, multilineallowed, iot_device.id);refreshdetail(false)"
                             ng-class="{active: isRowSelected(listid, iot_device.index)}"
                             id="tr.{{listid}}:{{iot_device.index}}"
                             objectid="{{iot_device.id}}">
@@ -61,6 +61,12 @@
                             <td>{{ kerReftabGetNameByNM('UNIT', iot_device.unitnm)}}</td>
 
 
+                            <td style="width:1%" ng-if="iot_device.devicetypenm=='RELAY'">
+                                <button class="btn btn-primary btn-xs" ng-click="selectRow(listid, $event, iot_device.index, multilineallowed, iot_device.id); switchon()">ON</button>
+                            </td>
+                            <td style="width:1%" ng-if="iot_device.devicetypenm=='RELAY'">
+                                <button class="btn btn-primary btn-xs" ng-click="selectRow(listid, $event, iot_device.index, multilineallowed, iot_device.id); switchoff()">OFF</button>
+                            </td>
                             <td style="width:1%">
                                 <button class="btn btn-danger btn-xs" ng-click="selectRow(listid, $event, iot_device.index, multilineallowed, iot_device.id); delete()">Delete</button>
                             </td>
@@ -100,6 +106,15 @@
                         </p>
                     </div>
                     <div id="iot_devices_graph.{{listid}}" style="width:1200px;height:600px;"></div>
+                    <div>
+                        &nbsp
+                    </div>
+
+                    <div>
+                        <span class="pull-right">
+                            <button class="btn btn-sm btn-default" ng-click="fetchPrevDay()" title="<< Day">Prev day</button>
+                        </span>
+                    </div>
                 </div>
             </uib-tab>
             <uib-tab index="1" heading="Subdevices" ng-if="!(parentControllerName=='iot_devicecontroller')">
