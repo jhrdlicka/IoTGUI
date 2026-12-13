@@ -262,6 +262,20 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
             l_container.scheduled = null;
 
 
+        var l_serialized = (function (obj) {
+            var cache = [];
+            return JSON.stringify(obj, function (key, value) {
+                if (key && key.charAt(0) === 'x')
+                    return undefined;
+                if (typeof value === 'object' && value !== null) {
+                    if (cache.indexOf(value) !== -1)
+                        return undefined;
+                    cache.push(value);
+                }
+                return value;
+            });
+        })(l_container);
+
         if (l_container.id) {
             //UPDATE
 
@@ -272,7 +286,7 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
                 withCredentials: true,
                 method: 'PUT',
                 datatype: "json",
-                data: JSON.stringify(l_container)
+                data: l_serialized
             })
                 .then(function success(response) {
                     //
@@ -292,7 +306,7 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
                 withCredentials: true,
                 method: 'POST',
                 datatype: "json",
-                data: JSON.stringify(l_container)
+                data: l_serialized
             })
                 .then(function success(response) {
                     //
