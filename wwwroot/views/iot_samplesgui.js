@@ -134,6 +134,7 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
 
         // initialize SignalR incremental updates
         $rootScope.serverUpdateHub.init();
+        $rootScope.serverUpdateHub.connection.off("iot_sample");
         $rootScope.serverUpdateHub.connection.on("iot_sample", function (pMessage) { $rootScope.model_iot_sample.serverUpdateHubMsgResolve(pMessage) });
 
 

@@ -9,11 +9,19 @@ app.service('guialert', function ($rootScope, $q, $uibModal) {
         if (!error)
             error = { status: 0 };
 
-        if (error.status == 401)
-            $rootScope.showtoast("error", "Access Denied!!!", callscope.packageName + "." + modulenm + " error"); 
-        else
-            $rootScope.showtoast("error", error.status+ " " + error.statusText, callscope.packageName + "." + modulenm + " error"); 
-            
+        var errorMsg;
+        if (error instanceof Error) {
+            // JavaScript Error object (e.g. from SignalR)
+            errorMsg = error.message || error.toString();
+        } else if (error.status == 401) {
+            $rootScope.showtoast("error", "Access Denied!!!", callscope.packageName + "." + modulenm + " error");
+            console.error({ module: callscope.controllerName ? callscope.controllerName : callscope.packageName, function: modulenm, error: error });
+            return;
+        } else {
+            errorMsg = (error.status || "") + (error.statusText ? " " + error.statusText : "");
+        }
+
+        $rootScope.showtoast("error", errorMsg, callscope.packageName + "." + modulenm + " error");
         console.error({ module: callscope.controllerName ? callscope.controllerName : callscope.packageName, function: modulenm, error: error })
     }
 

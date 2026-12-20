@@ -103,6 +103,7 @@ app.service('model_ker_reftab', function ($rootScope, $http, serverUpdateHub) {
 
         // initialize SignalR incremental updates
         $rootScope.serverUpdateHub.init();
+        $rootScope.serverUpdateHub.connection.off("ker_reftab");
         $rootScope.serverUpdateHub.connection.on("ker_reftab", function (pMessage) { $rootScope.model_ker_reftab.serverUpdateHubMsgResolve(pMessage) });
 
 
@@ -238,6 +239,9 @@ app.service('model_ker_reftab', function ($rootScope, $http, serverUpdateHub) {
 
                     */
 
+        if (!l_container.id)
+            delete l_container['id'];
+
         var l_serialized = (function (obj) {
             var cache = [];
             return JSON.stringify(obj, function (key, value) {
@@ -273,8 +277,6 @@ app.service('model_ker_reftab', function ($rootScope, $http, serverUpdateHub) {
 
         }
         else {
-            delete l_container['id'];
-
             //INSERT
             $http({
                 headers: { "Content-Type": "application/json" },

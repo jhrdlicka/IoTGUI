@@ -137,6 +137,7 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
 
         // initialize SignalR incremental updates
         $rootScope.serverUpdateHub.init();
+        $rootScope.serverUpdateHub.connection.off("iot_task");
         $rootScope.serverUpdateHub.connection.on("iot_task", function (pMessage) { $rootScope.model_iot_task.serverUpdateHubMsgResolve(pMessage) });
 
 
@@ -262,6 +263,9 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
             l_container.scheduled = null;
 
 
+        if (!l_container.id)
+            delete l_container['id'];
+
         var l_serialized = (function (obj) {
             var cache = [];
             return JSON.stringify(obj, function (key, value) {
@@ -297,8 +301,6 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
 
         }
         else {
-            delete l_container['id'];
-
             //INSERT
             $http({
                 headers: { "Content-Type": "application/json" },

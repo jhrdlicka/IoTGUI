@@ -66,7 +66,7 @@ namespace IoTGUI
                 app.UseDeveloperExceptionPage();
             }
             else {
-                app.UseExceptionHandler("/Error");
+                app.UseExceptionHandler("/swagger");
                 app.UseHsts();
             };
 

@@ -173,32 +173,32 @@ app.service('serverUpdateHub', function ($rootScope) {
 
         $rootScope.serverUpdateHubInit = true;
 
-        $rootScope.serverUpdateHub.connection = new signalR.HubConnectionBuilder().withUrl($rootScope.ApiAddress + "ServerUpdateHub").configureLogging(signalR.LogLevel.Information).build();
-//        $rootScope.serverUpdateHub.connection = new signalR.HubConnectionBuilder().withUrl("http://www.hrdlicky.eu/ServerUpdateHub").configureLogging(signalR.LogLevel.Information).build();
+        $rootScope.serverUpdateHub.connection = new signalR.HubConnectionBuilder().withUrl($rootScope.ApiAddress + "ServerUpdateHub").configureLogging(signalR.LogLevel.Warning).build();
 
         async function start() {
+            // Guard: only start if truly disconnected – prevents multiple concurrent retry loops
+            if ($rootScope.serverUpdateHub.connection.state !== signalR.HubConnectionState.Disconnected)
+                return;
             try {
-                $rootScope.log(myscope, 'init', "SignalR Connecting (2)...", null, null, "info");     
                 await $rootScope.serverUpdateHub.connection.start();
-                $rootScope.log(myscope, 'init', "SignalR Connected...", null, null, "success");     
+                $rootScope.log(myscope, 'init', "SignalR Connected...", null, null, "success");
             } catch (err) {
-                $rootScope.showerror(myscope, 'serverUpdateHub.init (1)', err);
                 setTimeout(start, 5000);
             }
         };
 
-        $rootScope.serverUpdateHub.connection.onclose(start);
+        // Expose reconnect so loadData(force) can trigger it
+        $rootScope.serverUpdateHub.reconnect = start;
 
-        $rootScope.serverUpdateHub.connection.on("broadcastMessage", function (user, message) {
-            $rootScope.log(myscope, 'init', message, "SignalR message received", null, "info");     
+        $rootScope.serverUpdateHub.connection.onclose(function () {
+            setTimeout(start, 2000);
         });
 
-        start().then(function () {
-//            $rootScope.log(myscope, 'init', "SignalR Connection Established", null, null, "success");     
-        }).catch(function (error) {
-            $rootScope.showerror(myscope, 'serverUpdateHub.init', error);
-            return console.error(error.toString());
-        });        
+        $rootScope.serverUpdateHub.connection.on("broadcastMessage", function (user, message) {
+            $rootScope.log(myscope, 'init', message, "SignalR message received", null, "info");
+        });
+
+        start();
     };
 });
 

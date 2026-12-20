@@ -19,6 +19,15 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="5.6.3" />
     <PackageReference Include="toastr" Version="2.1.1" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Skip IoTGUI.exe during MSDeploy – it is a self-contained launcher stub
+         that never changes between releases and is always locked by the running process. -->
+    <MsDeploySkipRules Include="SkipLockedExe">
+      <ObjectName>filePath</ObjectName>
+      <AbsolutePath>IoTGUI\.exe$</AbsolutePath>
+    </MsDeploySkipRules>
+  </ItemGroup>
   <Target Name="UpdateCacheBustVersion" BeforeTargets="BeforePublish">
     <PropertyGroup>
       <CacheBustVersion>$([System.DateTime]::UtcNow.ToString("yyyyMMddHHmm"))</CacheBustVersion>
