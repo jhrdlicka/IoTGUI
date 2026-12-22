@@ -106,8 +106,7 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
         var lItem = $rootScope.iot_samples[pIndex];
         lItem.index = pIndex;
         // add another calculations
-        lItem.timestamp = lItem.timestamp + "Z";
-        lItem.timestamptime = new Date(lItem.timestamp);  
+        lItem.timestamptime = $rootScope.parseApiDate(lItem.timestamp);
     };
 
     $rootScope.model_iot_sample.loadData = function (pForce) {

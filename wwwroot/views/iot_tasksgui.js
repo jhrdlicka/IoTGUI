@@ -106,14 +106,9 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
         var lItem = $rootScope.iot_tasks[pIndex];
         lItem.index = pIndex;
         // add another calculations
-        lItem.scheduled = lItem.scheduled + "Z";
-        lItem.scheduledtime = new Date(lItem.scheduled);  
-
-        lItem.accepted = lItem.accepted + "Z";
-        lItem.acceptedtime = new Date(lItem.accepted);  
-
-        lItem.completed = lItem.completed + "Z";
-        lItem.completedtime = new Date(lItem.completed);  
+        lItem.scheduledtime = $rootScope.parseApiDate(lItem.scheduled);
+        lItem.acceptedtime = $rootScope.parseApiDate(lItem.accepted);
+        lItem.completedtime = $rootScope.parseApiDate(lItem.completed);
     };
 
     $rootScope.model_iot_task.loadData = function (pForce) {

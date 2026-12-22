@@ -38,6 +38,49 @@ app.run(function ($rootScope, $cookies, $http, $window, $locale) {
     $rootScope.datetimeFormat = 'dd.MM.yyyy HH:mm';
     $rootScope.dateOptions = { startingDay: 1 };
 
+    $rootScope.parseApiDate = function (pValue) {
+        if (!pValue)
+            return null;
+
+        if (pValue instanceof Date)
+            return pValue;
+
+        var lValue = pValue;
+        if (typeof lValue === 'string') {
+            lValue = lValue.trim();
+            if (!lValue)
+                return null;
+
+            var lIsoMatch = lValue.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?([zZ]|[+\-]\d{2}:\d{2})?$/);
+            if (lIsoMatch) {
+                var lDatePart = lIsoMatch[1];
+                var lTimePart = lIsoMatch[2];
+                var lFraction = lIsoMatch[3] || "";
+                var lTimezone = lIsoMatch[4] || "Z";
+
+                if (lTimezone === "z")
+                    lTimezone = "Z";
+
+                var lMilliseconds = "";
+                if (lFraction.length > 0)
+                    lMilliseconds = "." + (lFraction + "000").slice(0, 3);
+
+                lValue = lDatePart + "T" + lTimePart + lMilliseconds + lTimezone;
+            }
+            else if (!/(Z|[+\-]\d{2}:\d{2})$/i.test(lValue)) {
+                lValue += "Z";
+            }
+        }
+
+        var lDate = new Date(lValue);
+        if (isNaN(lDate.getTime())) {
+            console.warn('Invalid API date value', pValue);
+            return null;
+        }
+
+        return lDate;
+    };
+
     $locale.NUMBER_FORMATS.GROUP_SEP = " ";
     $locale.NUMBER_FORMATS.DECIMAL_SEP = ",";
 
