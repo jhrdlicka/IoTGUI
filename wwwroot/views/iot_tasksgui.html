@@ -37,7 +37,6 @@
                             <th></th>
                             <th>ID</th>
                             <th>Device Code</th>
-                            <th>Device</th>
                             <th>Scheduled Date</th>
                             <th>Time</th>
                             <th>Accepted Date</th>
@@ -57,9 +56,7 @@
                             objectid="{{iot_task.id}}">
                             <td><input type="checkbox" ng-checked="isRowSelected(listid, iot_task.index)"></td>
                             <td>{{ iot_task.id }}</td>
-                            <td>{{ iot_task.xdevice.code }}</td>
-                            <td>{{ iot_task.xdevice.name }}</td>
-                            <td>{{ iot_task.xdevice.name }}</td>
+                            <td>[{{ iot_task.xdevice.code }}] {{ iot_task.xdevice.name }}</td>
                             <td>{{ iot_task.scheduledtime | date: dateFormat}}</td>
                             <td>{{ iot_task.scheduledtime | date: precisetimeFormat}}</td>
                             <td>{{ iot_task.acceptedtime | date: dateFormat}}</td>

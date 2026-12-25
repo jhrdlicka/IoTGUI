@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -96,7 +97,18 @@ namespace IoTGUI
                 c.DocExpansion(DocExpansion.None);
             });
 
-            app.UseSpaStaticFiles();
+            app.UseSpaStaticFiles(new StaticFileOptions
+            {
+                OnPrepareResponse = context =>
+                {
+                    if (System.IO.Path.GetExtension(context.File.Name).Equals(".html", System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        context.Context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+                        context.Context.Response.Headers["Pragma"] = "no-cache";
+                        context.Context.Response.Headers["Expires"] = "0";
+                    }
+                }
+            });
             app.UseSpa(spa =>
             {
                 spa.Options.SourcePath = "wwwroot";

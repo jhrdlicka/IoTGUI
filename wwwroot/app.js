@@ -2,10 +2,11 @@
 
 var app = angular.module('myApp', ['ngRoute', 'ngCookies', 'ui.bootstrap']);
 
-app.run(function ($rootScope, $cookies, $http, $window, $locale) {
+app.run(function ($rootScope, $cookies, $http, $window, $locale, $q) {
     $rootScope.run = { packageName: 'run' };
     var myscope = $rootScope.run;
 
+    $rootScope.apiConfigurationReady = $q.defer();
     $rootScope.serverUpdateHubInit = false;
 
     // register multiline lists and initiate multiline structures
@@ -117,6 +118,7 @@ app.run(function ($rootScope, $cookies, $http, $window, $locale) {
         console.log('ApiAddress', $rootScope.ApiAddress);
         $rootScope.CLIENT_ID = response.data.CLIENT_ID;
         $rootScope.API_KEY = response.data.API_KEY;
+        $rootScope.apiConfigurationReady.resolve();
 
         // if localStorage has no valid auth, try to verify existing IoTAPI session cookie
         if (!$rootScope.isAuthorized) {
@@ -132,6 +134,8 @@ app.run(function ($rootScope, $cookies, $http, $window, $locale) {
         }
 
     }, function errorCallback(response) {
+        $rootScope.apiConfigurationReady.reject(response);
+        console.error('Failed to load API configuration', response);
     });
 
 
@@ -173,21 +177,43 @@ app.run(function ($rootScope, $cookies, $http, $window, $locale) {
 /**
  * Configure the Routes
  */
-app.config(['$routeProvider', function ($routeProvider, $rootScope) {
+app.config(['$routeProvider', function ($routeProvider) {
+    var apiConfigurationResolve = {
+        apiConfigurationReady: ['$rootScope', function ($rootScope) {
+            return $rootScope.apiConfigurationReady.promise;
+        }]
+    };
+
     $routeProvider
         // Home
-        .when("/", { templateUrl: "views/main.html", controller: "mainController" })
+        .when("/", { templateUrl: "views/main.html", controller: "mainController", resolve: apiConfigurationResolve })
         // Pages
         .when("/fetch", { templateUrl: "views/fetch-data.html", controller: "fetchDataController" })
-        .when("/ker_reftabs", { templateUrl: "views/ker_reftabsgui.html", controller: "ker_reftabcontroller" })
-        .when("/ker_references", { templateUrl: "views/ker_referencesgui.html", controller: "ker_referencecontroller" })
-        .when("/iot_devices", { mode:"list", templateUrl: "views/iot_devicesgui.html", controller: "iot_devicecontroller" })
-        .when("/iot_samples", { mode: "list", templateUrl: "views/iot_samplesgui.html", controller: "iot_samplecontroller" })
-        .when("/iot_tasks", { mode: "list", templateUrl: "views/iot_tasksgui.html", controller: "iot_taskcontroller" })
-        .when("/lights", { templateUrl: "views/iot_lightsparking.html", controller: "iot_deviceparkingspotcontroller" })
+        .when("/ker_reftabs", { templateUrl: "views/ker_reftabsgui.html", controller: "ker_reftabcontroller", resolve: apiConfigurationResolve })
+        .when("/ker_references", { templateUrl: "views/ker_referencesgui.html", controller: "ker_referencecontroller", resolve: apiConfigurationResolve })
+        .when("/iot_devices", { mode:"list", templateUrl: "views/iot_devicesgui.html", controller: "iot_devicecontroller", resolve: apiConfigurationResolve })
+        .when("/iot_samples", { mode: "list", templateUrl: "views/iot_samplesgui.html", controller: "iot_samplecontroller", resolve: apiConfigurationResolve })
+        .when("/iot_tasks", { mode: "list", templateUrl: "views/iot_tasksgui.html?v=202612252152", controller: "iot_taskcontroller", resolve: apiConfigurationResolve })
+        .when("/lights", { templateUrl: "views/iot_lightsparking.html", controller: "iot_deviceparkingspotcontroller", resolve: apiConfigurationResolve })
         // else 404
         .otherwise("/404", { templateUrl: "views/shared/404.html", controller: "commonController" });
 }]);
+
+app.factory('apiAuthInterceptor', function ($q, $rootScope) {
+    return {
+        responseError: function (response) {
+            if ((response.status === 401 || response.status === 403) &&
+                response.config && response.config.url &&
+                response.config.url.indexOf('/IoTAPI/') !== -1) {
+                localStorage.removeItem('iotgui_auth');
+                $rootScope.isAuthorized = false;
+                console.warn('IoTAPI session expired; login is required');
+            }
+
+            return $q.reject(response);
+        }
+    };
+});
 
 app.config(['$httpProvider', function ($httpProvider) {
     $httpProvider.defaults.withCredentials = true;
@@ -197,6 +223,7 @@ app.config(['$httpProvider', function ($httpProvider) {
     $httpProvider.defaults.headers.post = {};
     $httpProvider.defaults.headers.put = {};
     $httpProvider.defaults.headers.patch = {};
+    $httpProvider.interceptors.push('apiAuthInterceptor');
 }])
 
 /**
