@@ -1,0 +1,263 @@
+<div class="workflow-page" ng-if="!loading">
+    <div class="workflow-page__heading">
+        <div>
+            <h1>{{isNew ? 'Nové workflow' : 'Upravit workflow'}}</h1>
+            <p>Definujte podmínky a akce bez ruční editace JSON.</p>
+        </div>
+        <a class="btn btn-default" href="#/administration/workflows">Zpět na seznam</a>
+    </div>
+
+    <div class="alert alert-danger" ng-if="error">{{error}}</div>
+    <div class="alert alert-danger" ng-if="validationErrors.length">
+        <strong>Formulář obsahuje chyby:</strong>
+        <ul><li ng-repeat="validationError in validationErrors">{{validationError}}</li></ul>
+    </div>
+    <div class="alert alert-danger" ng-if="originalDefinitionParseError">
+        <strong>Uložená definice je neplatný JSON.</strong>
+        <p>{{originalDefinitionParseError}}</p>
+        <p>Původní text nebyl automaticky přepsán. Vytvořte novou definici a potvrďte reset.</p>
+        <button type="button" class="btn btn-warning" ng-click="resetInvalidDefinition()">Nahradit definici novou prázdnou</button>
+    </div>
+    <div class="alert alert-warning" ng-if="deviceLoadError">{{deviceLoadError}}</div>
+
+    <form name="workflowForm" novalidate ng-submit="save()" ng-if="form">
+        <section class="panel panel-default workflow-section">
+            <div class="panel-heading"><h2 class="panel-title">1. Základní nastavení</h2></div>
+            <div class="panel-body">
+                <div class="row">
+                    <div class="col-md-8">
+                        <div class="form-group">
+                            <label for="workflowName">Název *</label>
+                            <input id="workflowName" class="form-control" type="text" ng-model="form.name" maxlength="200" required>
+                            <p class="help-block">Krátký název pro orientaci v seznamu, maximálně 200 znaků.</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="checkbox workflow-enabled">
+                            <label><input type="checkbox" ng-model="form.enabled"> Workflow zapnuto</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="workflowDescription">Popis</label>
+                    <textarea id="workflowDescription" class="form-control" rows="3" ng-model="form.description"></textarea>
+                    <p class="help-block">Volitelný popis účelu a očekávaného chování.</p>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <label>Interval *</label>
+                        <div class="input-group">
+                            <input class="form-control" type="number" min="0" step="1" ng-model="form.intervalValue" required>
+                            <span class="input-group-btn">
+                                <select class="form-control workflow-unit-select" ng-model="form.intervalUnit" ng-options="unit.value as unit.label for unit in timeUnits"></select>
+                            </span>
+                        </div>
+                        <p class="help-block">Minimální výsledný interval je 5 sekund.</p>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="workflowTimezone">Časová zóna *</label>
+                            <input id="workflowTimezone" class="form-control" type="text" ng-model="form.timezone" required>
+                            <p class="help-block">Například Europe/Prague. Použije se také pro časové okno bez lokální zóny.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="workflow-metadata" ng-if="!isNew">
+                    <h3>Runtime metadata</h3>
+                    <dl class="dl-horizontal">
+                        <dt>Další běh</dt><dd>{{form.metadata.next_run_at | date:'dd.MM.yyyy HH:mm:ss'}}</dd>
+                        <dt>Uzamčeno do</dt><dd>{{form.metadata.locked_until | date:'dd.MM.yyyy HH:mm:ss'}}</dd>
+                        <dt>Vytvořeno</dt><dd>{{form.metadata.created_at | date:'dd.MM.yyyy HH:mm:ss'}}</dd>
+                        <dt>Změněno</dt><dd>{{form.metadata.updated_at | date:'dd.MM.yyyy HH:mm:ss'}}</dd>
+                    </dl>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel panel-info workflow-section">
+            <div class="panel-heading">
+                <h2 class="panel-title">2. Podmínky</h2>
+            </div>
+            <div class="panel-body">
+                <div class="form-group">
+                    <label>Složení podmínek</label>
+                    <select class="form-control" ng-model="form.definition.operator" ng-options="operator.value as operator.label for operator in conditionOperators"></select>
+                    <p class="help-block">Určuje, zda musí platit všechny podmínky, nebo alespoň jedna.</p>
+                </div>
+
+                <div class="workflow-condition" ng-repeat="condition in form.definition.conditions track by $index">
+                    <div class="workflow-card-heading">
+                        <div>
+                            <strong>{{$index + 1}}. {{conditionTypeLabel(condition.type)}}</strong>
+                            <span class="text-muted">{{conditionSummary(condition)}}</span>
+                        </div>
+                        <div class="btn-group btn-group-xs">
+                            <button type="button" class="btn btn-default" ng-click="moveCondition($index, -1)" ng-disabled="$first">↑</button>
+                            <button type="button" class="btn btn-default" ng-click="moveCondition($index, 1)" ng-disabled="$last">↓</button>
+                            <button type="button" class="btn btn-danger" ng-click="removeCondition($index)">Odebrat</button>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-3">
+                            <label>Typ</label>
+                            <select class="form-control" ng-model="condition.type" ng-change="changeConditionType(condition)" ng-options="type.value as type.label for type in conditionTypes"></select>
+                        </div>
+                        <div class="col-md-3">
+                            <label>Key</label>
+                            <input class="form-control" type="text" ng-model="condition.key">
+                            <p class="help-block">Unikátní identifikátor podmínky.</p>
+                        </div>
+
+                        <div class="col-md-6" ng-if="condition.type!='time_window'">
+                            <label>DeviceCode</label>
+                            <workflow-device-picker devices="devices" ng-model="condition.deviceCode"></workflow-device-picker>
+                            <p class="help-block">Hledejte podle názvu nebo přesného kódu. Uložit lze pouze existující zařízení.</p>
+                            <p class="text-warning" ng-if="condition.deviceCode && !isKnownDevice(condition.deviceCode)">Zařízení s kódem {{condition.deviceCode}} nebylo nalezeno. Původní hodnota je zachována, vyberte jiné zařízení.</p>
+                        </div>
+                    </div>
+
+                    <div class="row" ng-if="condition.type=='sample_value'">
+                        <div class="col-md-3"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
+                        <div class="col-md-3" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value"></div>
+                        <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min"></div>
+                        <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max"></div>
+                        <div class="col-md-3"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds"></div>
+                    </div>
+
+                    <div ng-if="condition.type=='sample_duration'">
+                        <div class="row">
+                            <div class="col-md-3"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
+                            <div class="col-md-3" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value"></div>
+                            <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min"></div>
+                            <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max"></div>
+                            <div class="col-md-3"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds"></div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label>Doba platnosti</label>
+                                <div class="input-group">
+                                    <input class="form-control" type="number" min="0" step="1" ng-model="condition._ui.durationValue">
+                                    <span class="input-group-btn"><select class="form-control workflow-unit-select" ng-model="condition._ui.durationUnit" ng-options="unit.value as unit.label for unit in shortTimeUnits"></select></span>
+                                </div>
+                                <p class="help-block">Jak dlouho musí hodnota splňovat porovnání.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row" ng-if="condition.type=='sample_changed'">
+                        <div class="col-md-4"><label>Směr změny</label><select class="form-control" ng-model="condition.direction" ng-options="direction.value as direction.label for direction in directionOptions"></select></div>
+                        <div class="col-md-4"><label>Minimální změna</label><input class="form-control" type="number" min="0" step="any" ng-model="condition.minimumDelta"></div>
+                        <div class="col-md-4"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds"></div>
+                    </div>
+
+                    <div ng-if="condition.type=='sample_aggregate'">
+                        <div class="row">
+                            <div class="col-md-4"><label>Agregace</label><select class="form-control" ng-model="condition.aggregate" ng-options="aggregate.value as aggregate.label for aggregate in aggregateOptions"></select></div>
+                            <div class="col-md-4"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
+                            <div class="col-md-4" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value"></div>
+                            <div class="col-md-4" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min"></div>
+                            <div class="col-md-4" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max"></div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label>Agregační okno</label>
+                                <div class="input-group">
+                                    <input class="form-control" type="number" min="0" step="1" ng-model="condition._ui.windowValue">
+                                    <span class="input-group-btn"><select class="form-control workflow-unit-select" ng-model="condition._ui.windowUnit" ng-options="unit.value as unit.label for unit in timeUnits"></select></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div ng-if="condition.type=='time_window'">
+                        <div class="row">
+                            <div class="col-md-4"><label>Časová zóna</label><input class="form-control" type="text" ng-model="condition.timezone" placeholder="{{form.timezone}}"><p class="help-block">Prázdná hodnota použije zónu workflow.</p></div>
+                            <div class="col-md-4"><label>Od</label><input class="form-control" type="text" ng-model="condition.from" placeholder="HH:mm"></div>
+                            <div class="col-md-4"><label>Do</label><input class="form-control" type="text" ng-model="condition.to" placeholder="HH:mm"></div>
+                        </div>
+                        <label>Dny</label>
+                        <div class="workflow-days">
+                            <label class="btn btn-default" ng-repeat="day in days" ng-class="{'active': condition.days.indexOf(day.value) !== -1}">
+                                <input type="checkbox" ng-checked="condition.days.indexOf(day.value) !== -1" ng-click="toggleDay(condition, day.value)"> {{day.label}}
+                            </label>
+                        </div>
+                        <p class="help-block">Při čase 22:00–06:00 se automaticky rozumí okno přes půlnoc.</p>
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-info" ng-click="addCondition()">Přidat podmínku</button>
+            </div>
+        </section>
+
+        <section class="panel panel-warning workflow-section">
+            <div class="panel-heading"><h2 class="panel-title">3. Spouštěcí pravidlo</h2></div>
+            <div class="panel-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <label>Režim</label>
+                        <select class="form-control" ng-model="form.definition.trigger.mode" ng-options="mode.value as mode.label for mode in triggerModes"></select>
+                        <p class="help-block" ng-if="form.definition.trigger.mode=='on_transition'">Akce proběhne jednou při přechodu z nesplněno/neznámo do splněno.</p>
+                        <p class="help-block" ng-if="form.definition.trigger.mode=='while_true'">Akce se během splnění může opakovat, nejdříve po vypršení cooldownu.</p>
+                    </div>
+                    <div class="col-md-6">
+                        <label>Cooldown (sekundy)</label>
+                        <input class="form-control" type="number" min="0" step="1" ng-model="form.definition.trigger.cooldownSeconds">
+                        <p class="help-block">Minimální prodleva mezi akčními událostmi. Výchozí hodnota je 3600 sekund.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel panel-success workflow-section">
+            <div class="panel-heading"><h2 class="panel-title">4. Akce</h2></div>
+            <div class="panel-body">
+                <div class="workflow-action" ng-repeat="action in form.definition.actions track by $index">
+                    <div class="workflow-card-heading">
+                        <strong>{{$index + 1}}. Vytvořit task</strong>
+                        <div class="btn-group btn-group-xs">
+                            <button type="button" class="btn btn-default" ng-click="moveAction($index, -1)" ng-disabled="$first">↑</button>
+                            <button type="button" class="btn btn-default" ng-click="moveAction($index, 1)" ng-disabled="$last">↓</button>
+                            <button type="button" class="btn btn-danger" ng-click="removeAction($index)">Odebrat</button>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-2">
+                            <label>Typ</label>
+                            <input class="form-control" type="text" value="create_task" readonly>
+                        </div>
+                        <div class="col-md-5">
+                            <label>Cílové DeviceCode</label>
+                            <workflow-device-picker devices="devices" ng-model="action.targetDeviceCode"></workflow-device-picker>
+                            <p class="help-block">Zařízení, pro které workflow založí task.</p>
+                            <p class="text-warning" ng-if="action.targetDeviceCode && !isKnownDevice(action.targetDeviceCode)">Cílové zařízení nebylo nalezeno. Vyberte jiný kód.</p>
+                        </div>
+                        <div class="col-md-5">
+                            <label>Příkaz</label>
+                            <input class="form-control" type="text" ng-model="action.command">
+                            <p class="help-block">Text přesně odpovídající očekávanému příkazu tasku.</p>
+                        </div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-success" ng-click="addAction()">Přidat akci</button>
+            </div>
+        </section>
+
+        <section class="panel panel-default workflow-section">
+            <div class="panel-heading"><h2 class="panel-title">JSON náhled definice</h2></div>
+            <div class="panel-body"><pre class="workflow-json">{{jsonPreview()}}</pre></div>
+        </section>
+
+        <div class="workflow-form-actions">
+            <a class="btn btn-default" href="#/administration/workflows">Zrušit</a>
+            <button class="btn btn-primary" type="submit" ng-disabled="saving || originalDefinitionParseError">
+                {{saving ? 'Ukládám...' : (isNew ? 'Vytvořit workflow' : 'Uložit změny')}}
+            </button>
+        </div>
+    </form>
+</div>
+
+<div class="well text-center" ng-if="loading">Načítám workflow a zařízení...</div>

@@ -1,0 +1,80 @@
+<div class="workflow-page">
+    <div class="workflow-page__heading">
+        <div>
+            <h1>Správa workflow</h1>
+            <p>Konfigurace pravidel, podmínek a akcí nad IoT zařízeními.</p>
+        </div>
+        <a class="btn btn-primary" href="#/administration/workflows/new">Nové workflow</a>
+    </div>
+
+    <div class="alert alert-danger" ng-if="error">{{error}}</div>
+    <div class="well text-center" ng-if="loading">Načítám workflow...</div>
+
+    <div ng-if="!loading">
+        <div class="workflow-toolbar">
+            <div class="form-group">
+                <label for="workflowSearch">Hledat podle názvu</label>
+                <input id="workflowSearch" class="form-control" type="search" ng-model="filters.searchText" placeholder="Název workflow">
+            </div>
+            <div class="form-group">
+                <label for="workflowStateFilter">Stav</label>
+                <select id="workflowStateFilter" class="form-control" ng-model="filters.stateFilter">
+                    <option value="all">Všechna</option>
+                    <option value="enabled">Zapnutá</option>
+                    <option value="disabled">Vypnutá</option>
+                </select>
+            </div>
+            <button class="btn btn-default workflow-toolbar__refresh" type="button" ng-click="load()">Obnovit</button>
+        </div>
+
+        <div class="workflow-empty" ng-if="!filteredWorkflows().length">
+            <h3>Žádná workflow</h3>
+            <p ng-if="workflows.length">Zadanému filtru neodpovídá žádné workflow.</p>
+            <p ng-if="!workflows.length">Zatím nebylo vytvořeno žádné workflow.</p>
+            <a class="btn btn-primary" href="#/administration/workflows/new" ng-if="!workflows.length">Vytvořit první workflow</a>
+        </div>
+
+        <div class="table-responsive" ng-if="filteredWorkflows().length">
+            <table class="table table-hover workflow-table">
+                <thead>
+                    <tr>
+                        <th>Název</th>
+                        <th>Stav</th>
+                        <th>Interval</th>
+                        <th>Časová zóna</th>
+                        <th>Podmínky</th>
+                        <th>Akce</th>
+                        <th>Poslední změna</th>
+                        <th class="workflow-table__actions">Akce</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="workflow in filteredWorkflows()">
+                        <td>
+                            <strong>{{workflow.name}}</strong>
+                            <div class="text-muted workflow-table__description" ng-if="workflow.description">{{workflow.description}}</div>
+                            <div class="text-warning" ng-if="workflow.definitionParseError">Definice obsahuje neplatný JSON.</div>
+                        </td>
+                        <td>
+                            <span class="label" ng-class="workflow.enabled ? 'label-success' : 'label-default'">
+                                {{workflow.enabled ? 'Zapnuto' : 'Vypnuto'}}
+                            </span>
+                        </td>
+                        <td>{{workflow.intervalseconds}} s</td>
+                        <td>{{workflow.timezone}}</td>
+                        <td>{{workflowCount(workflow, 'conditions')}}</td>
+                        <td>{{workflowCount(workflow, 'actions')}}</td>
+                        <td>{{workflow.updated_at | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                        <td class="workflow-table__actions">
+                            <button class="btn btn-xs btn-primary" type="button" ng-click="edit(workflow)" ng-disabled="busyId">Upravit</button>
+                            <button class="btn btn-xs btn-default" type="button" ng-click="toggle(workflow)" ng-disabled="busyId">
+                                {{workflow.enabled ? 'Vypnout' : 'Zapnout'}}
+                            </button>
+                            <button class="btn btn-xs btn-danger" type="button" ng-click="remove(workflow)" ng-disabled="busyId">Smazat</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
