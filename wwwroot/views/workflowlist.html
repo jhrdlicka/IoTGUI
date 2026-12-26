@@ -4,7 +4,10 @@
             <h1>Správa workflow</h1>
             <p>Konfigurace pravidel, podmínek a akcí nad IoT zařízeními.</p>
         </div>
-        <a class="btn btn-primary" href="#/administration/workflows/new">Nové workflow</a>
+        <div class="btn-group">
+            <a class="btn btn-default" href="#/administration/workflows/monitoring">Monitoring běhů</a>
+            <a class="btn btn-primary" href="#/administration/workflows/new">Nové workflow</a>
+        </div>
     </div>
 
     <div class="alert alert-danger" ng-if="error">{{error}}</div>
@@ -66,6 +69,7 @@
                         <td>{{workflowCount(workflow, 'actions')}}</td>
                         <td>{{workflow.updated_at | date:'dd.MM.yyyy HH:mm:ss'}}</td>
                         <td class="workflow-table__actions">
+                            <button class="btn btn-xs btn-info" type="button" ng-click="monitor(workflow)" ng-disabled="busyId">Monitoring</button>
                             <button class="btn btn-xs btn-primary" type="button" ng-click="edit(workflow)" ng-disabled="busyId">Upravit</button>
                             <button class="btn btn-xs btn-default" type="button" ng-click="toggle(workflow)" ng-disabled="busyId">
                                 {{workflow.enabled ? 'Vypnout' : 'Zapnout'}}

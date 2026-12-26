@@ -1,0 +1,275 @@
+<div class="workflow-page workflow-monitoring-page">
+    <div class="workflow-page__heading">
+        <div>
+            <h1>Monitoring běhů workflow</h1>
+            <p>Sledování historie vyhodnocení, výsledků podmínek a aktuálního stavu.</p>
+        </div>
+        <a class="btn btn-default" href="#/administration/workflows">Zpět na workflow</a>
+    </div>
+
+    <div class="alert alert-danger" ng-if="fatalError">{{fatalError}}</div>
+    <div class="well text-center" ng-if="loadingWorkflows">Načítám seznam workflow...</div>
+
+    <div ng-if="!loadingWorkflows">
+        <div class="workflow-toolbar workflow-monitoring-toolbar">
+            <div class="form-group">
+                <label for="monitorWorkflow">Workflow</label>
+                <select id="monitorWorkflow" class="form-control" ng-model="selectedWorkflowId" ng-options="workflow.id as workflow.name for workflow in workflows" ng-change="onWorkflowChanged()"></select>
+            </div>
+            <div class="form-group">
+                <label>Stav</label>
+                <div><span class="label" ng-class="workflowEnabledClass()">{{workflowEnabledLabel()}}</span></div>
+            </div>
+            <div class="form-group" ng-if="selectedWorkflow">
+                <label>Interval / TZ</label>
+                <div class="workflow-monitoring-toolbar__text">{{selectedWorkflow.intervalseconds}} s / {{selectedWorkflow.timezone}}</div>
+            </div>
+            <div class="form-group">
+                <label for="monitorTake">Počet runů</label>
+                <select id="monitorTake" class="form-control" ng-model="take" ng-options="value for value in takeOptions" ng-change="loadMonitoring({ initial: true })"></select>
+            </div>
+            <div class="form-group">
+                <label class="workflow-monitoring-checkbox"><input type="checkbox" ng-model="autoRefreshEnabled" ng-disabled="fatalUnauthorized || !selectedWorkflowId"> Auto refresh ({{autoRefreshSeconds}} s)</label>
+                <button class="btn btn-default workflow-toolbar__refresh" type="button" ng-click="loadMonitoring({ initial: true })" ng-disabled="fatalUnauthorized || !selectedWorkflowId || refreshing">{{refreshing ? 'Obnovuji...' : 'Obnovit'}}</button>
+            </div>
+            <div class="form-group" ng-if="lastSuccessfulLoadAt">
+                <label>Poslední úspěšné načtení</label>
+                <div class="workflow-monitoring-toolbar__text">{{lastSuccessfulLoadAt | date:'dd.MM.yyyy HH:mm:ss'}}</div>
+            </div>
+        </div>
+
+        <div class="alert alert-warning" ng-if="runsError">Historie běhů: {{runsError}}</div>
+        <div class="alert alert-warning" ng-if="stateError">Aktuální stav: {{stateError}}</div>
+        <div class="well text-center" ng-if="loadingData">Načítám monitoring workflow...</div>
+
+        <div ng-if="!loadingData && selectedWorkflowId && !workflowMissing">
+            <section class="panel panel-default workflow-section" ng-if="lastRun()">
+                <div class="panel-heading"><h2 class="panel-title">Poslední běh workflow</h2></div>
+                <div class="panel-body">
+                    <div class="row">
+                        <div class="col-md-3"><strong>Začátek:</strong> {{lastRun().startedAt | date:'dd.MM.yyyy HH:mm:ss'}} <div class="text-muted">UTC: {{lastRun().started_at}}</div></div>
+                        <div class="col-md-3"><strong>Dokončení:</strong> {{lastRun().finishedAt | date:'dd.MM.yyyy HH:mm:ss'}} <div class="text-muted" ng-if="lastRun().finished_at">UTC: {{lastRun().finished_at}}</div></div>
+                        <div class="col-md-2"><strong>Trvání:</strong> {{durationText(lastRun())}}</div>
+                        <div class="col-md-2"><strong>Status:</strong> <span class="label" ng-class="statusClass(lastRun().status, lastRun())">{{statusLabel(lastRun().status)}}</span></div>
+                        <div class="col-md-2"><strong>Výsledek:</strong> <span class="label" ng-class="resultClass(conditionResultForRun(lastRun()))">{{resultLabel(conditionResultForRun(lastRun()))}}</span></div>
+                    </div>
+                    <div class="row workflow-monitoring-row-gap">
+                        <div class="col-md-3"><strong>WouldCreateAction:</strong> {{lastRun().snapshot ? (lastRun().snapshot.wouldCreateAction ? 'Ano' : 'Ne') : '-'}}</div>
+                        <div class="col-md-3"><strong>Task ID:</strong> {{lastRun().created_task_id || '-'}}</div>
+                        <div class="col-md-6">
+                            <strong>Poznámka:</strong>
+                            <span ng-if="hasActionCreatedWarning(lastRun())" class="text-warning">ACTION_CREATED bez created_task_id (nekonzistentní data).</span>
+                            <span ng-if="!hasActionCreatedWarning(lastRun()) && lastRun().error_message">{{lastRun().error_message}}</span>
+                            <span ng-if="!hasActionCreatedWarning(lastRun()) && !lastRun().error_message">{{actionText(lastRun())}}</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel panel-default workflow-section">
+                <div class="panel-heading"><h2 class="panel-title">Historie runů</h2></div>
+                <div class="panel-body">
+                    <div class="workflow-monitoring-filters">
+                        <div class="form-group">
+                            <label for="filterStatus">Status</label>
+                            <select id="filterStatus" class="form-control" ng-model="filters.status" ng-options="option.value as option.label for option in statusOptions"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="filterResult">Výsledek podmínek</label>
+                            <select id="filterResult" class="form-control" ng-model="filters.result" ng-options="option.value as option.label for option in resultOptions"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="filterFrom">Od (lokální čas)</label>
+                            <input id="filterFrom" class="form-control" type="datetime-local" ng-model="filters.from">
+                        </div>
+                        <div class="form-group">
+                            <label for="filterTo">Do (lokální čas)</label>
+                            <input id="filterTo" class="form-control" type="datetime-local" ng-model="filters.to">
+                        </div>
+                        <div class="checkbox workflow-monitoring-checkbox">
+                            <label><input type="checkbox" ng-model="filters.onlyActionCreated"> Pouze runy s ACTION_CREATED</label>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info" ng-if="hasTimeFilterOutsideLoadedRange()">
+                        Zvolený časový rozsah může vyžadovat starší záznamy mimo aktuálně načtených {{take}} runů.
+                        <button class="btn btn-xs btn-default" type="button" ng-click="increaseTake()" ng-if="take < 200">Načíst více</button>
+                    </div>
+
+                    <div class="workflow-empty" ng-if="!runs.length">
+                        <h3>Žádné běhy</h3>
+                        <p>Zatím nebyly nalezeny žádné záznamy běhů.</p>
+                    </div>
+
+                    <div class="table-responsive" ng-if="runs.length">
+                        <table class="table table-hover workflow-table workflow-run-table">
+                            <thead>
+                                <tr>
+                                    <th>Čas</th>
+                                    <th>Stav</th>
+                                    <th>Výsledek podmínek</th>
+                                    <th>Akce</th>
+                                    <th>Task</th>
+                                    <th>Trvání</th>
+                                    <th>Poznámka</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr ng-repeat="run in filteredRuns()" class="workflow-run-row" tabindex="0" role="button" ng-click="openRunDetail(run)" ng-keydown="$event.keyCode===13 && openRunDetail(run)">
+                                    <td>
+                                        {{run.startedAt | date:'dd.MM.yyyy HH:mm:ss'}}
+                                        <div class="text-muted">UTC: {{run.started_at}}</div>
+                                    </td>
+                                    <td><span class="label" ng-class="statusClass(run.status, run)">{{statusLabel(run.status)}}</span></td>
+                                    <td><span class="label" ng-class="resultClass(conditionResultForRun(run))">{{resultLabel(conditionResultForRun(run))}}</span></td>
+                                    <td>{{actionText(run)}}</td>
+                                    <td>
+                                        <span ng-if="run.created_task_id">#{{run.created_task_id}}</span>
+                                        <span ng-if="!run.created_task_id">-</span>
+                                        <div class="text-warning" ng-if="hasActionCreatedWarning(run)">Chybí created_task_id</div>
+                                    </td>
+                                    <td>{{durationText(run)}}</td>
+                                    <td>
+                                        <span ng-if="run.status === 'FAILED'" class="text-danger">{{run.error_message || 'Neznámá chyba běhu.'}}</span>
+                                        <span ng-if="run.status !== 'FAILED' && run.snapshotParseError" class="text-warning">Snapshot nelze parsovat.</span>
+                                        <span ng-if="run.status !== 'FAILED' && !run.snapshotParseError && !hasActionCreatedWarning(run)">-</span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel panel-default workflow-section">
+                <div class="panel-heading"><h2 class="panel-title">Aktuální stav (stav při načtení)</h2></div>
+                <div class="panel-body">
+                    <div class="workflow-empty" ng-if="!states.length">
+                        <h3>Stav není dostupný</h3>
+                        <p>API /state zatím nevrátilo žádná data.</p>
+                    </div>
+
+                    <div ng-if="states.length">
+                        <h4>Stav celé workflow (__workflow)</h4>
+                        <div class="table-responsive" ng-if="getWorkflowNodeState()">
+                            <table class="table table-condensed table-bordered">
+                                <thead>
+                                    <tr>
+                                        <th>Node</th>
+                                        <th>last_result</th>
+                                        <th>condition_since</th>
+                                        <th>last_action_at</th>
+                                        <th>last_sample</th>
+                                        <th>updated_at</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>{{getWorkflowNodeState().node_key}}</td>
+                                        <td><span class="label" ng-class="resultClass(getWorkflowNodeState().last_result)">{{resultLabel(getWorkflowNodeState().last_result)}}</span></td>
+                                        <td>{{getWorkflowNodeState().conditionSince | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                        <td>{{getWorkflowNodeState().lastActionAt | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                        <td>ID {{getWorkflowNodeState().last_sample_id || '-'}}, hodnota {{getWorkflowNodeState().last_sample_value}}, čas {{getWorkflowNodeState().lastSampleAt | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                        <td>{{getWorkflowNodeState().updatedAt | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <h4>Stav podmínek</h4>
+                        <div class="table-responsive">
+                            <table class="table table-condensed table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Node key</th>
+                                        <th>last_result</th>
+                                        <th>condition_since</th>
+                                        <th>last_action_at</th>
+                                        <th>last_sample</th>
+                                        <th>updated_at</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="state in getConditionNodeStates() track by state.node_key">
+                                        <td>{{state.node_key}}</td>
+                                        <td><span class="label" ng-class="resultClass(state.last_result)">{{resultLabel(state.last_result)}}</span></td>
+                                        <td>{{state.conditionSince | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                        <td>{{state.lastActionAt | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                        <td>ID {{state.last_sample_id || '-'}}, hodnota {{state.last_sample_value}}, čas {{state.lastSampleAt | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                        <td>{{state.updatedAt | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <div class="workflow-run-detail-modal" ng-if="selectedRun" role="dialog" aria-modal="true" aria-label="Detail běhu workflow">
+        <div class="workflow-run-detail-modal__backdrop" ng-click="closeRunDetail()"></div>
+        <div class="workflow-run-detail-modal__panel">
+            <div class="workflow-run-detail-modal__header">
+                <h3>Detail běhu #{{selectedRun.id}}</h3>
+                <button id="workflow-run-detail-close" type="button" class="btn btn-default btn-sm" ng-click="closeRunDetail()">Zavřít</button>
+            </div>
+
+            <div class="workflow-run-detail-modal__content">
+                <p><strong>Workflow:</strong> {{selectedWorkflow.name}} (#{{selectedWorkflow.id}})</p>
+                <p><strong>Status:</strong> <span class="label" ng-class="statusClass(selectedRun.status, selectedRun)">{{statusLabel(selectedRun.status)}}</span></p>
+                <p><strong>Výsledek:</strong> <span class="label" ng-class="resultClass(conditionResultForRun(selectedRun))">{{resultLabel(conditionResultForRun(selectedRun))}}</span></p>
+                <p><strong>WouldCreateAction:</strong> {{selectedRun.snapshot ? (selectedRun.snapshot.wouldCreateAction ? 'Ano' : 'Ne') : '-'}}</p>
+                <p><strong>Začátek:</strong> {{selectedRun.startedAt | date:'dd.MM.yyyy HH:mm:ss'}} (UTC: {{selectedRun.started_at}})</p>
+                <p><strong>Dokončení:</strong> {{selectedRun.finishedAt | date:'dd.MM.yyyy HH:mm:ss'}} <span ng-if="selectedRun.finished_at">(UTC: {{selectedRun.finished_at}})</span></p>
+                <p><strong>Trvání:</strong> {{durationText(selectedRun)}}</p>
+                <p class="text-danger" ng-if="selectedRun.error_message"><strong>Chyba:</strong> {{selectedRun.error_message}}</p>
+
+                <div class="alert alert-warning" ng-if="hasActionCreatedWarning(selectedRun)">ACTION_CREATED bez created_task_id (nekonzistentní data).</div>
+                <div class="alert alert-warning" ng-if="taskDetail.error">{{taskDetail.error}}</div>
+                <div class="well" ng-if="taskDetail.loading">Načítám detail tasku...</div>
+                <div ng-if="selectedRun.created_task_id">
+                    <p><strong>Vytvořený task ID:</strong> #{{selectedRun.created_task_id}}</p>
+                    <p ng-if="taskDetail.data"><strong>Task command:</strong> {{taskDetail.data.command}}</p>
+                    <p><a class="btn btn-xs btn-default" href="#/iot_tasks">Otevřít kartu Tasky</a></p>
+                </div>
+
+                <div class="alert alert-warning" ng-if="selectedRun.snapshotParseError">Snapshot není validní JSON: {{selectedRun.snapshotParseError}}</div>
+
+                <div class="table-responsive" ng-if="selectedRun.snapshot && selectedRun.snapshot.conditions.length">
+                    <table class="table table-condensed table-striped">
+                        <thead>
+                            <tr>
+                                <th>Key</th>
+                                <th>Type</th>
+                                <th>Výsledek</th>
+                                <th>Důvod</th>
+                                <th>Hodnota</th>
+                                <th>Předchozí</th>
+                                <th>Sample</th>
+                                <th>State</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr ng-repeat="condition in selectedRun.snapshot.conditions track by $index">
+                                <td>{{condition.key}}</td>
+                                <td>{{condition.type}}</td>
+                                <td><span class="label" ng-class="resultClass(condition.result)">{{resultLabel(condition.result)}}</span></td>
+                                <td>{{condition.reason}}</td>
+                                <td>{{condition.value}}</td>
+                                <td>{{condition.previousValue}}</td>
+                                <td>ID {{condition.sampleId || '-'}}, {{condition.sampleTimestampUtc | date:'dd.MM.yyyy HH:mm:ss'}} (UTC: {{condition.sampleTimestampUtc}})</td>
+                                <td><pre class="workflow-run-detail-state" ng-if="condition.state">{{condition.state | json}}</pre><span ng-if="!condition.state">-</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <p ng-if="selectedRun.snapshot && !selectedRun.snapshot.conditions.length" class="text-muted">Snapshot neobsahuje detail podmínek.</p>
+
+                <button type="button" class="btn btn-default" ng-click="toggleRawSnapshot()">{{showRawSnapshot ? 'Skrýt raw snapshot' : 'Zobrazit raw snapshot'}}</button>
+                <pre class="workflow-json" ng-if="showRawSnapshot">{{selectedRun.snapshot_json || 'Snapshot není dostupný.'}}</pre>
+            </div>
+        </div>
+    </div>
+</div>

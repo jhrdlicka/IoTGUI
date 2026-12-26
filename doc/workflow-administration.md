@@ -5,6 +5,8 @@
 - seznam: `#/administration/workflows`
 - vytvoření: `#/administration/workflows/new`
 - editace: `#/administration/workflows/{id}/edit`
+- monitoring běhů: `#/administration/workflows/monitoring`
+- monitoring konkrétní workflow: `#/administration/workflows/{id}/monitoring`
 
 Odkaz **Workflow** je v nabídce **Administration**. Po úspěšné publikační instalaci musí být dostupné URL `https://<host>/IoTAPI/api/workflows` podle `ApiAddress` z konfigurace.
 
@@ -16,10 +18,10 @@ wwwroot/app.js
   - resolve čekající na načtení ApiAddress
 
 wwwroot/views/workflowadmin.js
-  - workflowApi: REST model a parser definitionjson
+  - workflowApi: REST model, parser definitionjson, dry-run evaluate endpoint
   - workflowDevicePicker: vyhledávač zařízení
-  - workflowListController: seznam, filtry, enable/disable/delete
-  - workflowEditController: editor, validace, payload a JSON náhled
+  - workflowListController: seznam, filtry, bezpečná aktivace/deaktivace/delete + re-fetch detailu
+  - workflowEditController: editor, lokální validace, field-level chyby, ověření, aktivace/deaktivace, payload a JSON náhled
 
 wwwroot/views/workflowlist.html
   - seznam workflow
@@ -27,8 +29,11 @@ wwwroot/views/workflowlist.html
 wwwroot/views/workflowedit.html
   - společný formulář pro vytvoření i editaci
 
+wwwroot/views/workflowmonitoring.html
+  - monitoring historie runů, filtrů, detailu runu a aktuálního state
+
 wwwroot/workflow-admin.css
-  - layout, podmínkové a akční karty, picker
+  - layout, podmínkové a akční karty, picker, modal detailu runu
 ```
 
 ## Datový tok
@@ -56,8 +61,11 @@ wwwroot/workflow-admin.css
 }
 ```
 
-7. Vytvoření používá `POST`, editace `PUT`.
-8. Enable, disable a delete se provedou přes odpovídající endpointy a seznam se upraví lokálně bez restartu stránky.
+7. Vytvoření používá `POST`, editace `PUT`; po mutaci se dotáhne autoritativní detail `GET /api/workflows/{id}`.
+8. Ověření používá `POST /api/workflows/{id}/evaluate` s `dryRun: true`.
+9. Aktivace/deaktivace používá `PUT /api/workflows/{id}/enable|disable`; po úspěchu (`204`) se znovu načte detail.
+10. Monitoring načítá paralelně historii runů (`GET /api/workflows/{id}/runs?take=`) a aktuální state (`GET /api/workflows/{id}/state`) se zachováním posledních dat při dílčím selhání.
+11. Detail runu umí načíst detail vytvořeného tasku přes stávající endpoint `GET /api/iot_task/{id}`.
 
 ## Podporované podmínky
 
@@ -73,23 +81,36 @@ Editor zobrazuje pouze relevantní pole, podporuje pořadí položek, unikátní
 
 Podporována je akce `create_task`. Editor umožňuje více akcí, změnu pořadí, výběr cílového `DeviceCode` a zadání příkazu.
 
-## Validace a chybové stavy
+## Validace, ověření a aktivace
 
-Klient ověřuje například:
+Editor má dvouvrstvou ochranu:
 
-- název,
-- interval alespoň 5 sekund,
-- alespoň jednu podmínku a akci,
-- unikátní key,
-- existující zařízení,
-- číselná pole a nezáporné doby,
-- `min <= max`,
-- povinné `min`/`max` pro `between` a `outside`,
-- `value` pro ostatní číselné operátory,
-- časové hodnoty,
-- alespoň jeden den u `time_window`.
+1. **Lokální validace** (blokuje odeslání):
+   - povinný název po trim,
+   - `intervalSeconds` celé číslo >= 5,
+   - povinná časová zóna,
+   - `definition.operator` jen `all|any`,
+   - `trigger.mode` jen `on_transition|while_true`,
+   - `cooldownSeconds` celé číslo >= 0,
+   - alespoň 1 podmínka a 1 akce,
+   - unikátní `key` podmínek bez rozlišení velikosti písmen,
+   - validace povinných polí dle typu podmínky,
+   - podpora operátorů `equals/not_equals/less.../greater.../between/outside`,
+   - podpora agregací `average`, `min|minimum`, `max|maximum`, `sum`,
+   - `create_task` s povinným `targetDeviceCode` a `command`.
 
-UI rozlišuje načítání, ukládání, prázdný seznam, serverovou validaci 400, oprávnění 401/403, 404 a síťovou/serverovou chybu. Neplatný uložený `definitionjson` se automaticky nepřepisuje; uživatel musí explicitně potvrdit reset do nové definice.
+2. **Serverové ověření (dry-run)**:
+   - tlačítko **Ověřit workflow**,
+   - u konceptu nebo neuložených změn se nejprve uloží aktuální verze,
+   - vyhodnocení vrací stav celé workflow i každé podmínky (`true|false|null`),
+   - `null` je zobrazeno jako **NEZNÁMÉ** (nikoli technická chyba),
+   - výsledek je svázán s fingerprintem uložené verze (`updated_at`/snapshot) a při další změně se označí jako neaktuální.
+
+Aktivaci lze provést až když je workflow uložená, bez neuložených změn a aktuální uložená verze má úspěšný dry-run. Aktivace/deaktivace běží odděleně přes endpointy `enable/disable`.
+
+Monitoring běhů rozlišuje stavy `RUNNING/EVALUATED/NO_ACTION/ACTION_CREATED/FAILED`, výsledky `SPLNĚNO/NESPLNĚNO/NEZNÁMÉ`, nekonzistenci `ACTION_CREATED` bez `created_task_id`, chybný/neparsovatelný snapshot a dostupnost navázaného tasku. Auto-refresh lze zapnout/vypnout; po `401/403` se automatické obnovování zastaví.
+
+UI rozlišuje načítání, ukládání, ověřování, aktivaci, deaktivaci, prázdný seznam, serverovou validaci 400, oprávnění 401/403, 404 a síťovou/serverovou chybu. Neplatný uložený `definitionjson` se automaticky nepřepisuje; uživatel musí explicitně potvrdit reset do nové definice.
 
 ## Testovací scénáře
 

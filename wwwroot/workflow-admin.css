@@ -7,7 +7,8 @@
 .workflow-page__heading,
 .workflow-toolbar,
 .workflow-card-heading,
-.workflow-form-actions {
+.workflow-form-actions,
+.workflow-state-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -16,6 +17,14 @@
 
 .workflow-page__heading {
     margin-bottom: 22px;
+}
+
+.workflow-state-bar {
+    margin-bottom: 14px;
+}
+
+.workflow-state-bar .label {
+    margin-right: 6px;
 }
 
 .workflow-page__heading h1 {
@@ -125,6 +134,11 @@
     position: relative;
 }
 
+.workflow-input-error .form-control,
+.form-control.has-error {
+    border-color: #a94442;
+}
+
 .workflow-device-picker__menu {
     position: absolute;
     z-index: 1050;
@@ -216,7 +230,8 @@
 @media (max-width: 991px) {
     .workflow-page__heading,
     .workflow-toolbar,
-    .workflow-card-heading {
+    .workflow-card-heading,
+    .workflow-state-bar {
         align-items: stretch;
         flex-direction: column;
     }
@@ -229,4 +244,95 @@
     .workflow-table__actions {
         text-align: left;
     }
+}
+
+.workflow-monitoring-toolbar {
+    flex-wrap: wrap;
+}
+
+.workflow-monitoring-toolbar__text {
+    padding-top: 6px;
+    white-space: nowrap;
+}
+
+.workflow-monitoring-checkbox {
+    margin-bottom: 6px;
+}
+
+.workflow-monitoring-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.workflow-monitoring-filters .form-group {
+    min-width: 220px;
+}
+
+.workflow-run-table .workflow-run-row {
+    cursor: pointer;
+}
+
+.workflow-run-table .workflow-run-row:focus {
+    outline: 2px solid #337ab7;
+    outline-offset: -2px;
+}
+
+.workflow-monitoring-row-gap {
+    margin-top: 8px;
+}
+
+.workflow-run-detail-modal {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2000;
+}
+
+.workflow-run-detail-modal__backdrop {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.workflow-run-detail-modal__panel {
+    position: relative;
+    max-width: 1200px;
+    max-height: 90vh;
+    margin: 4vh auto 0;
+    background: #fff;
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    display: flex;
+    flex-direction: column;
+}
+
+.workflow-run-detail-modal__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    border-bottom: 1px solid #ddd;
+}
+
+.workflow-run-detail-modal__header h3 {
+    margin: 0;
+}
+
+.workflow-run-detail-modal__content {
+    padding: 16px 18px 22px;
+    overflow: auto;
+}
+
+.workflow-run-detail-state {
+    max-width: 240px;
+    max-height: 150px;
+    overflow: auto;
+    white-space: pre-wrap;
 }

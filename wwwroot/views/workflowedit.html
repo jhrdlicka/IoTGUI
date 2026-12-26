@@ -7,8 +7,27 @@
         <a class="btn btn-default" href="#/administration/workflows">Zpět na seznam</a>
     </div>
 
+    <div class="workflow-state-bar" ng-if="form">
+        <div>
+            <span class="label" ng-class="workflowStateClass()">{{workflowStateLabel()}}</span>
+            <span class="label" ng-class="verificationStateClass()">{{verificationStateLabel()}}</span>
+            <span class="text-warning" ng-if="isDirty()">Neuložené změny</span>
+        </div>
+        <div class="btn-group">
+            <button type="button" class="btn btn-info" ng-click="evaluateWorkflow()" ng-disabled="!canEvaluate()">
+                {{evaluating ? 'Ověřuji...' : 'Ověřit workflow'}}
+            </button>
+            <button type="button" class="btn btn-success" ng-if="!form.enabled" ng-click="activateWorkflow()" ng-disabled="!canActivate()">
+                {{activating ? 'Aktivuji...' : 'Aktivovat workflow'}}
+            </button>
+            <button type="button" class="btn btn-warning" ng-if="form.enabled" ng-click="deactivateWorkflow()" ng-disabled="!canDeactivate()">
+                {{deactivating ? 'Deaktivuji...' : 'Deaktivovat workflow'}}
+            </button>
+        </div>
+    </div>
+
     <div class="alert alert-danger" ng-if="error">{{error}}</div>
-    <div class="alert alert-danger" ng-if="validationErrors.length">
+    <div class="alert alert-danger" ng-if="showValidationErrors && validationErrors.length">
         <strong>Formulář obsahuje chyby:</strong>
         <ul><li ng-repeat="validationError in validationErrors">{{validationError}}</li></ul>
     </div>
@@ -20,21 +39,28 @@
     </div>
     <div class="alert alert-warning" ng-if="deviceLoadError">{{deviceLoadError}}</div>
 
+    <div class="alert alert-danger" ng-if="verification.error">
+        <strong>Ověření selhalo.</strong>
+        <div>{{verification.error}}</div>
+    </div>
+
     <form name="workflowForm" novalidate ng-submit="save()" ng-if="form">
         <section class="panel panel-default workflow-section">
             <div class="panel-heading"><h2 class="panel-title">1. Základní nastavení</h2></div>
             <div class="panel-body">
                 <div class="row">
                     <div class="col-md-8">
-                        <div class="form-group">
+                        <div class="form-group" ng-class="{'has-error': hasFieldError('name')}">
                             <label for="workflowName">Název *</label>
-                            <input id="workflowName" class="form-control" type="text" ng-model="form.name" maxlength="200" required>
+                            <input id="workflowName" class="form-control" type="text" ng-model="form.name" ng-change="revalidateField()" maxlength="200" required>
                             <p class="help-block">Krátký název pro orientaci v seznamu, maximálně 200 znaků.</p>
+                            <p class="help-block text-danger" ng-if="hasFieldError('name')">{{getFieldError('name')}}</p>
                         </div>
                     </div>
                     <div class="col-md-4">
                         <div class="checkbox workflow-enabled">
-                            <label><input type="checkbox" ng-model="form.enabled"> Workflow zapnuto</label>
+                            <label><input type="checkbox" ng-model="form.enabled" disabled> Workflow zapnuto</label>
+                            <p class="help-block">Stav měňte přes tlačítka Aktivovat/Deaktivovat po ověření workflow.</p>
                         </div>
                     </div>
                 </div>
@@ -48,19 +74,21 @@
                 <div class="row">
                     <div class="col-md-6">
                         <label>Interval *</label>
-                        <div class="input-group">
-                            <input class="form-control" type="number" min="0" step="1" ng-model="form.intervalValue" required>
+                        <div class="input-group" ng-class="{'workflow-input-error': hasFieldError('intervalValue')}">
+                            <input class="form-control" type="number" min="0" step="1" ng-model="form.intervalValue" ng-change="revalidateField()" required>
                             <span class="input-group-btn">
-                                <select class="form-control workflow-unit-select" ng-model="form.intervalUnit" ng-options="unit.value as unit.label for unit in timeUnits"></select>
+                                <select class="form-control workflow-unit-select" ng-model="form.intervalUnit" ng-change="revalidateField()" ng-options="unit.value as unit.label for unit in timeUnits"></select>
                             </span>
                         </div>
                         <p class="help-block">Minimální výsledný interval je 5 sekund.</p>
+                        <p class="help-block text-danger" ng-if="hasFieldError('intervalValue')">{{getFieldError('intervalValue')}}</p>
                     </div>
                     <div class="col-md-6">
-                        <div class="form-group">
+                        <div class="form-group" ng-class="{'has-error': hasFieldError('timezone')}">
                             <label for="workflowTimezone">Časová zóna *</label>
-                            <input id="workflowTimezone" class="form-control" type="text" ng-model="form.timezone" required>
+                            <input id="workflowTimezone" class="form-control" type="text" ng-model="form.timezone" ng-change="revalidateField()" required>
                             <p class="help-block">Například Europe/Prague. Použije se také pro časové okno bez lokální zóny.</p>
+                            <p class="help-block text-danger" ng-if="hasFieldError('timezone')">{{getFieldError('timezone')}}</p>
                         </div>
                     </div>
                 </div>
@@ -82,11 +110,14 @@
                 <h2 class="panel-title">2. Podmínky</h2>
             </div>
             <div class="panel-body">
-                <div class="form-group">
+                <div class="form-group" ng-class="{'has-error': hasFieldError('definition.operator')}">
                     <label>Složení podmínek</label>
-                    <select class="form-control" ng-model="form.definition.operator" ng-options="operator.value as operator.label for operator in conditionOperators"></select>
+                    <select class="form-control" ng-model="form.definition.operator" ng-change="revalidateField()" ng-options="operator.value as operator.label for operator in conditionOperators"></select>
                     <p class="help-block">Určuje, zda musí platit všechny podmínky, nebo alespoň jedna.</p>
+                    <p class="help-block text-danger" ng-if="hasFieldError('definition.operator')">{{getFieldError('definition.operator')}}</p>
                 </div>
+
+                <p class="text-danger" ng-if="hasFieldError('definition.conditions')">{{getFieldError('definition.conditions')}}</p>
 
                 <div class="workflow-condition" ng-repeat="condition in form.definition.conditions track by $index">
                     <div class="workflow-card-heading">
@@ -108,81 +139,90 @@
                         </div>
                         <div class="col-md-3">
                             <label>Key</label>
-                            <input class="form-control" type="text" ng-model="condition.key">
+                            <input class="form-control" ng-class="{'has-error': hasFieldError('conditions.' + $index + '.key')}" type="text" ng-model="condition.key" ng-change="revalidateField()">
                             <p class="help-block">Unikátní identifikátor podmínky.</p>
+                            <p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.key')">{{getFieldError('conditions.' + $index + '.key')}}</p>
                         </div>
 
                         <div class="col-md-6" ng-if="condition.type!='time_window'">
                             <label>DeviceCode</label>
-                            <workflow-device-picker devices="devices" ng-model="condition.deviceCode"></workflow-device-picker>
+                            <workflow-device-picker devices="devices" ng-model="condition.deviceCode" ng-change="revalidateField()"></workflow-device-picker>
                             <p class="help-block">Hledejte podle názvu nebo přesného kódu. Uložit lze pouze existující zařízení.</p>
+                            <p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.deviceCode')">{{getFieldError('conditions.' + $index + '.deviceCode')}}</p>
                             <p class="text-warning" ng-if="condition.deviceCode && !isKnownDevice(condition.deviceCode)">Zařízení s kódem {{condition.deviceCode}} nebylo nalezeno. Původní hodnota je zachována, vyberte jiné zařízení.</p>
                         </div>
                     </div>
 
                     <div class="row" ng-if="condition.type=='sample_value'">
-                        <div class="col-md-3"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
-                        <div class="col-md-3" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value"></div>
-                        <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min"></div>
-                        <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max"></div>
-                        <div class="col-md-3"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds"></div>
+                        <div class="col-md-3"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-change="revalidateField()" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
+                        <div class="col-md-3" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value" ng-change="revalidateField()"></div>
+                        <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min" ng-change="revalidateField()"></div>
+                        <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max" ng-change="revalidateField()"></div>
+                        <div class="col-md-3"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds" ng-change="revalidateField()"></div>
+                        <div class="col-md-12"><p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.operator') || hasFieldError('conditions.' + $index + '.value') || hasFieldError('conditions.' + $index + '.minmax') || hasFieldError('conditions.' + $index + '.maxAgeSeconds')">{{getFieldError('conditions.' + $index + '.operator') || getFieldError('conditions.' + $index + '.value') || getFieldError('conditions.' + $index + '.minmax') || getFieldError('conditions.' + $index + '.maxAgeSeconds')}}</p></div>
                     </div>
 
                     <div ng-if="condition.type=='sample_duration'">
                         <div class="row">
-                            <div class="col-md-3"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
-                            <div class="col-md-3" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value"></div>
-                            <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min"></div>
-                            <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max"></div>
-                            <div class="col-md-3"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds"></div>
+                            <div class="col-md-3"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-change="revalidateField()" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
+                            <div class="col-md-3" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value" ng-change="revalidateField()"></div>
+                            <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min" ng-change="revalidateField()"></div>
+                            <div class="col-md-3" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max" ng-change="revalidateField()"></div>
+                            <div class="col-md-3"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds" ng-change="revalidateField()"></div>
+                            <div class="col-md-12"><p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.operator') || hasFieldError('conditions.' + $index + '.value') || hasFieldError('conditions.' + $index + '.minmax') || hasFieldError('conditions.' + $index + '.maxAgeSeconds')">{{getFieldError('conditions.' + $index + '.operator') || getFieldError('conditions.' + $index + '.value') || getFieldError('conditions.' + $index + '.minmax') || getFieldError('conditions.' + $index + '.maxAgeSeconds')}}</p></div>
                         </div>
                         <div class="row">
                             <div class="col-md-6">
                                 <label>Doba platnosti</label>
                                 <div class="input-group">
-                                    <input class="form-control" type="number" min="0" step="1" ng-model="condition._ui.durationValue">
-                                    <span class="input-group-btn"><select class="form-control workflow-unit-select" ng-model="condition._ui.durationUnit" ng-options="unit.value as unit.label for unit in shortTimeUnits"></select></span>
+                                    <input class="form-control" type="number" min="0" step="1" ng-model="condition._ui.durationValue" ng-change="revalidateField()">
+                                    <span class="input-group-btn"><select class="form-control workflow-unit-select" ng-model="condition._ui.durationUnit" ng-change="revalidateField()" ng-options="unit.value as unit.label for unit in shortTimeUnits"></select></span>
                                 </div>
                                 <p class="help-block">Jak dlouho musí hodnota splňovat porovnání.</p>
+                                <p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.durationSeconds')">{{getFieldError('conditions.' + $index + '.durationSeconds')}}</p>
                             </div>
                         </div>
                     </div>
 
                     <div class="row" ng-if="condition.type=='sample_changed'">
-                        <div class="col-md-4"><label>Směr změny</label><select class="form-control" ng-model="condition.direction" ng-options="direction.value as direction.label for direction in directionOptions"></select></div>
-                        <div class="col-md-4"><label>Minimální změna</label><input class="form-control" type="number" min="0" step="any" ng-model="condition.minimumDelta"></div>
-                        <div class="col-md-4"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds"></div>
+                        <div class="col-md-4"><label>Směr změny</label><select class="form-control" ng-model="condition.direction" ng-change="revalidateField()" ng-options="direction.value as direction.label for direction in directionOptions"></select></div>
+                        <div class="col-md-4"><label>Minimální změna</label><input class="form-control" type="number" min="0" step="any" ng-model="condition.minimumDelta" ng-change="revalidateField()"></div>
+                        <div class="col-md-4"><label>Max. stáří vzorku (s)</label><input class="form-control" type="number" min="0" ng-model="condition.maxAgeSeconds" ng-change="revalidateField()"></div>
+                        <div class="col-md-12"><p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.direction') || hasFieldError('conditions.' + $index + '.minimumDelta') || hasFieldError('conditions.' + $index + '.maxAgeSeconds')">{{getFieldError('conditions.' + $index + '.direction') || getFieldError('conditions.' + $index + '.minimumDelta') || getFieldError('conditions.' + $index + '.maxAgeSeconds')}}</p></div>
                     </div>
 
                     <div ng-if="condition.type=='sample_aggregate'">
                         <div class="row">
-                            <div class="col-md-4"><label>Agregace</label><select class="form-control" ng-model="condition.aggregate" ng-options="aggregate.value as aggregate.label for aggregate in aggregateOptions"></select></div>
-                            <div class="col-md-4"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
-                            <div class="col-md-4" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value"></div>
-                            <div class="col-md-4" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min"></div>
-                            <div class="col-md-4" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max"></div>
+                            <div class="col-md-4"><label>Agregace</label><select class="form-control" ng-model="condition.aggregate" ng-change="revalidateField()" ng-options="aggregate.value as aggregate.label for aggregate in aggregateOptions"></select></div>
+                            <div class="col-md-4"><label>Operátor</label><select class="form-control" ng-model="condition.operator" ng-change="revalidateField()" ng-options="operator.value as operator.label for operator in operatorOptions"></select></div>
+                            <div class="col-md-4" ng-if="!isRangeOperator(condition)"><label>Hodnota</label><input class="form-control" type="number" step="any" ng-model="condition.value" ng-change="revalidateField()"></div>
+                            <div class="col-md-4" ng-if="isRangeOperator(condition)"><label>Minimum</label><input class="form-control" type="number" step="any" ng-model="condition.min" ng-change="revalidateField()"></div>
+                            <div class="col-md-4" ng-if="isRangeOperator(condition)"><label>Maximum</label><input class="form-control" type="number" step="any" ng-model="condition.max" ng-change="revalidateField()"></div>
+                            <div class="col-md-12"><p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.aggregate') || hasFieldError('conditions.' + $index + '.operator') || hasFieldError('conditions.' + $index + '.value') || hasFieldError('conditions.' + $index + '.minmax')">{{getFieldError('conditions.' + $index + '.aggregate') || getFieldError('conditions.' + $index + '.operator') || getFieldError('conditions.' + $index + '.value') || getFieldError('conditions.' + $index + '.minmax')}}</p></div>
                         </div>
                         <div class="row">
                             <div class="col-md-6">
                                 <label>Agregační okno</label>
                                 <div class="input-group">
-                                    <input class="form-control" type="number" min="0" step="1" ng-model="condition._ui.windowValue">
-                                    <span class="input-group-btn"><select class="form-control workflow-unit-select" ng-model="condition._ui.windowUnit" ng-options="unit.value as unit.label for unit in timeUnits"></select></span>
+                                    <input class="form-control" type="number" min="0" step="1" ng-model="condition._ui.windowValue" ng-change="revalidateField()">
+                                    <span class="input-group-btn"><select class="form-control workflow-unit-select" ng-model="condition._ui.windowUnit" ng-change="revalidateField()" ng-options="unit.value as unit.label for unit in timeUnits"></select></span>
                                 </div>
+                                <p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.windowSeconds')">{{getFieldError('conditions.' + $index + '.windowSeconds')}}</p>
                             </div>
                         </div>
                     </div>
 
                     <div ng-if="condition.type=='time_window'">
                         <div class="row">
-                            <div class="col-md-4"><label>Časová zóna</label><input class="form-control" type="text" ng-model="condition.timezone" placeholder="{{form.timezone}}"><p class="help-block">Prázdná hodnota použije zónu workflow.</p></div>
-                            <div class="col-md-4"><label>Od</label><input class="form-control" type="text" ng-model="condition.from" placeholder="HH:mm"></div>
-                            <div class="col-md-4"><label>Do</label><input class="form-control" type="text" ng-model="condition.to" placeholder="HH:mm"></div>
+                            <div class="col-md-4"><label>Časová zóna</label><input class="form-control" type="text" ng-model="condition.timezone" ng-change="revalidateField()" placeholder="{{form.timezone}}"><p class="help-block">Prázdná hodnota použije zónu workflow.</p></div>
+                            <div class="col-md-4"><label>Od</label><input class="form-control" type="text" ng-model="condition.from" ng-change="revalidateField()" placeholder="HH:mm"></div>
+                            <div class="col-md-4"><label>Do</label><input class="form-control" type="text" ng-model="condition.to" ng-change="revalidateField()" placeholder="HH:mm"></div>
+                            <div class="col-md-12"><p class="help-block text-danger" ng-if="hasFieldError('conditions.' + $index + '.days') || hasFieldError('conditions.' + $index + '.from') || hasFieldError('conditions.' + $index + '.to')">{{getFieldError('conditions.' + $index + '.days') || getFieldError('conditions.' + $index + '.from') || getFieldError('conditions.' + $index + '.to')}}</p></div>
                         </div>
                         <label>Dny</label>
                         <div class="workflow-days">
                             <label class="btn btn-default" ng-repeat="day in days" ng-class="{'active': condition.days.indexOf(day.value) !== -1}">
-                                <input type="checkbox" ng-checked="condition.days.indexOf(day.value) !== -1" ng-click="toggleDay(condition, day.value)"> {{day.label}}
+                                <input type="checkbox" ng-checked="condition.days.indexOf(day.value) !== -1" ng-click="toggleDay(condition, day.value); revalidateField()"> {{day.label}}
                             </label>
                         </div>
                         <p class="help-block">Při čase 22:00–06:00 se automaticky rozumí okno přes půlnoc.</p>
@@ -199,14 +239,16 @@
                 <div class="row">
                     <div class="col-md-6">
                         <label>Režim</label>
-                        <select class="form-control" ng-model="form.definition.trigger.mode" ng-options="mode.value as mode.label for mode in triggerModes"></select>
+                        <select class="form-control" ng-class="{'has-error': hasFieldError('definition.trigger.mode')}" ng-model="form.definition.trigger.mode" ng-change="revalidateField()" ng-options="mode.value as mode.label for mode in triggerModes"></select>
                         <p class="help-block" ng-if="form.definition.trigger.mode=='on_transition'">Akce proběhne jednou při přechodu z nesplněno/neznámo do splněno.</p>
                         <p class="help-block" ng-if="form.definition.trigger.mode=='while_true'">Akce se během splnění může opakovat, nejdříve po vypršení cooldownu.</p>
+                        <p class="help-block text-danger" ng-if="hasFieldError('definition.trigger.mode')">{{getFieldError('definition.trigger.mode')}}</p>
                     </div>
                     <div class="col-md-6">
                         <label>Cooldown (sekundy)</label>
-                        <input class="form-control" type="number" min="0" step="1" ng-model="form.definition.trigger.cooldownSeconds">
+                        <input class="form-control" ng-class="{'has-error': hasFieldError('definition.trigger.cooldownSeconds')}" type="number" min="0" step="1" ng-model="form.definition.trigger.cooldownSeconds" ng-change="revalidateField()">
                         <p class="help-block">Minimální prodleva mezi akčními událostmi. Výchozí hodnota je 3600 sekund.</p>
+                        <p class="help-block text-danger" ng-if="hasFieldError('definition.trigger.cooldownSeconds')">{{getFieldError('definition.trigger.cooldownSeconds')}}</p>
                     </div>
                 </div>
             </div>
@@ -215,6 +257,8 @@
         <section class="panel panel-success workflow-section">
             <div class="panel-heading"><h2 class="panel-title">4. Akce</h2></div>
             <div class="panel-body">
+                <p class="text-danger" ng-if="hasFieldError('definition.actions')">{{getFieldError('definition.actions')}}</p>
+
                 <div class="workflow-action" ng-repeat="action in form.definition.actions track by $index">
                     <div class="workflow-card-heading">
                         <strong>{{$index + 1}}. Vytvořit task</strong>
@@ -231,18 +275,57 @@
                         </div>
                         <div class="col-md-5">
                             <label>Cílové DeviceCode</label>
-                            <workflow-device-picker devices="devices" ng-model="action.targetDeviceCode"></workflow-device-picker>
+                            <workflow-device-picker devices="devices" ng-model="action.targetDeviceCode" ng-change="revalidateField()"></workflow-device-picker>
                             <p class="help-block">Zařízení, pro které workflow založí task.</p>
+                            <p class="help-block text-danger" ng-if="hasFieldError('actions.' + $index + '.targetDeviceCode')">{{getFieldError('actions.' + $index + '.targetDeviceCode')}}</p>
                             <p class="text-warning" ng-if="action.targetDeviceCode && !isKnownDevice(action.targetDeviceCode)">Cílové zařízení nebylo nalezeno. Vyberte jiný kód.</p>
                         </div>
                         <div class="col-md-5">
                             <label>Příkaz</label>
-                            <input class="form-control" type="text" ng-model="action.command">
+                            <input class="form-control" type="text" ng-model="action.command" ng-change="revalidateField()">
                             <p class="help-block">Text přesně odpovídající očekávanému příkazu tasku.</p>
+                            <p class="help-block text-danger" ng-if="hasFieldError('actions.' + $index + '.command')">{{getFieldError('actions.' + $index + '.command')}}</p>
                         </div>
                     </div>
                 </div>
                 <button type="button" class="btn btn-success" ng-click="addAction()">Přidat akci</button>
+            </div>
+        </section>
+
+        <section class="panel panel-default workflow-section" ng-if="verification.result || verification.loading || verification.error || verification.stale">
+            <div class="panel-heading"><h2 class="panel-title">Výsledek ověření</h2></div>
+            <div class="panel-body">
+                <p><strong>Stav:</strong> <span class="label" ng-class="evaluationResultClass(verification.result && verification.result.result)">{{evaluationResultLabel(verification.result && verification.result.result)}}</span></p>
+                <p ng-if="verification.result && verification.result.evaluatedAtUtc"><strong>Vyhodnoceno:</strong> {{verification.result.evaluatedAtUtc | date:'dd.MM.yyyy HH:mm:ss'}}</p>
+                <p ng-if="verification.result && verification.result.hasOwnProperty('wouldCreateAction')"><strong>Akce by byla vytvořena:</strong> {{verification.result.wouldCreateAction ? 'Ano' : 'Ne'}}</p>
+                <p ng-if="verification.stale" class="text-warning">Výsledek ověření je neaktuální vůči aktuálně uložené verzi workflow.</p>
+
+                <div class="table-responsive" ng-if="verification.result.conditions && verification.result.conditions.length">
+                    <table class="table table-condensed table-striped">
+                        <thead>
+                            <tr>
+                                <th>Key</th>
+                                <th>Typ</th>
+                                <th>Výsledek</th>
+                                <th>Důvod</th>
+                                <th>Hodnota</th>
+                                <th>Předchozí</th>
+                                <th>Čas vzorku</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr ng-repeat="conditionResult in verification.result.conditions track by $index">
+                                <td>{{conditionResult.key}}</td>
+                                <td>{{conditionResult.type}}</td>
+                                <td><span class="label" ng-class="evaluationResultClass(conditionResult.result)">{{evaluationResultLabel(conditionResult.result)}}</span></td>
+                                <td>{{conditionResult.reason}}</td>
+                                <td>{{conditionResult.value}}</td>
+                                <td>{{conditionResult.previousValue}}</td>
+                                <td>{{conditionResult.sampleTimestampUtc | date:'dd.MM.yyyy HH:mm:ss'}}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </section>
 
@@ -253,7 +336,7 @@
 
         <div class="workflow-form-actions">
             <a class="btn btn-default" href="#/administration/workflows">Zrušit</a>
-            <button class="btn btn-primary" type="submit" ng-disabled="saving || originalDefinitionParseError">
+            <button class="btn btn-primary" type="submit" ng-disabled="saving || evaluating || activating || deactivating || originalDefinitionParseError">
                 {{saving ? 'Ukládám...' : (isNew ? 'Vytvořit workflow' : 'Uložit změny')}}
             </button>
         </div>
