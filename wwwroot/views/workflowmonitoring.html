@@ -29,8 +29,8 @@
                 <select id="monitorTake" class="form-control" ng-model="take" ng-options="value for value in takeOptions" ng-change="loadMonitoring({ initial: true })"></select>
             </div>
             <div class="form-group">
-                <label class="workflow-monitoring-checkbox"><input type="checkbox" ng-model="autoRefreshEnabled" ng-disabled="fatalUnauthorized || !selectedWorkflowId"> Auto refresh ({{autoRefreshSeconds}} s)</label>
-                <button class="btn btn-default workflow-toolbar__refresh" type="button" ng-click="loadMonitoring({ initial: true })" ng-disabled="fatalUnauthorized || !selectedWorkflowId || refreshing">{{refreshing ? 'Obnovuji...' : 'Obnovit'}}</button>
+                <label>Aktualizace</label>
+                <div><span class="label" ng-class="signalRStatus === 'Připojeno' ? 'label-success' : 'label-warning'">{{signalRStatus}}</span></div>
             </div>
             <div class="form-group" ng-if="lastSuccessfulLoadAt">
                 <label>Poslední úspěšné načtení</label>
@@ -71,34 +71,47 @@
                 <div class="panel-body">
                     <div class="workflow-monitoring-filters">
                         <div class="form-group">
+                            <label for="filterSearch">Vyhledávání</label>
+                            <input id="filterSearch" class="form-control" type="search" ng-model="filters.search" placeholder="ID, status, task, chyba..." ng-change="updateFilteredRuns()">
+                        </div>
+                        <div class="form-group">
                             <label for="filterStatus">Status</label>
-                            <select id="filterStatus" class="form-control" ng-model="filters.status" ng-options="option.value as option.label for option in statusOptions"></select>
+                            <select id="filterStatus" class="form-control" ng-model="filters.status" ng-options="option.value as option.label for option in statusOptions" ng-change="onServerFilterChanged()"></select>
                         </div>
                         <div class="form-group">
                             <label for="filterResult">Výsledek podmínek</label>
-                            <select id="filterResult" class="form-control" ng-model="filters.result" ng-options="option.value as option.label for option in resultOptions"></select>
+                            <select id="filterResult" class="form-control" ng-model="filters.result" ng-options="option.value as option.label for option in resultOptions" ng-change="onServerFilterChanged()"></select>
                         </div>
                         <div class="form-group">
                             <label for="filterFrom">Od (lokální čas)</label>
-                            <input id="filterFrom" class="form-control" type="datetime-local" ng-model="filters.from">
+                            <input id="filterFrom" class="form-control" type="datetime-local" ng-model="filters.from" ng-change="onServerFilterChanged()">
                         </div>
                         <div class="form-group">
                             <label for="filterTo">Do (lokální čas)</label>
-                            <input id="filterTo" class="form-control" type="datetime-local" ng-model="filters.to">
+                            <input id="filterTo" class="form-control" type="datetime-local" ng-model="filters.to" ng-change="onServerFilterChanged()">
                         </div>
                         <div class="checkbox workflow-monitoring-checkbox">
-                            <label><input type="checkbox" ng-model="filters.onlyActionCreated"> Pouze runy s ACTION_CREATED</label>
+                            <label><input type="checkbox" ng-model="filters.onlyActionCreated" ng-change="onServerFilterChanged()"> Pouze runy s ACTION_CREATED</label>
+                        </div>
+                        <div class="form-group">
+                            <label>&nbsp;</label>
+                            <button class="btn btn-default form-control" type="button" ng-click="clearFilters()">Vymazat filtry</button>
                         </div>
                     </div>
 
                     <div class="alert alert-info" ng-if="hasTimeFilterOutsideLoadedRange()">
                         Zvolený časový rozsah může vyžadovat starší záznamy mimo aktuálně načtených {{take}} runů.
-                        <button class="btn btn-xs btn-default" type="button" ng-click="increaseTake()" ng-if="take < 200">Načíst více</button>
+                        <button class="btn btn-xs btn-default" type="button" ng-click="increaseTake()" ng-if="take < 5000">Načíst více</button>
                     </div>
 
                     <div class="workflow-empty" ng-if="!runs.length">
                         <h3>Žádné běhy</h3>
                         <p>Zatím nebyly nalezeny žádné záznamy běhů.</p>
+                    </div>
+                    <div class="workflow-empty" ng-if="runs.length && !visibleRuns.length">
+                        <h3>Žádný běh neodpovídá filtrům</h3>
+                        <p>Načteno {{runs.length}} běhů. Změňte nebo vymažte vyhledávání a filtry.</p>
+                        <button class="btn btn-default btn-sm" type="button" ng-click="clearFilters()">Vymazat filtry</button>
                     </div>
 
                     <div class="table-responsive" ng-if="runs.length">
@@ -115,7 +128,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr ng-repeat="run in filteredRuns()" class="workflow-run-row" tabindex="0" role="button" ng-click="openRunDetail(run)" ng-keydown="$event.keyCode===13 && openRunDetail(run)">
+                                <tr ng-repeat="run in visibleRuns track by run.id" class="workflow-run-row" tabindex="0" role="button" ng-click="openRunDetail(run)" ng-keydown="$event.keyCode===13 && openRunDetail(run)">
                                     <td>
                                         {{run.startedAt | date:'dd.MM.yyyy HH:mm:ss'}}
                                         <div class="text-muted">UTC: {{run.started_at}}</div>

@@ -74,7 +74,7 @@
 }
 
 .workflow-table__actions {
-    min-width: 190px;
+    min-width: 320px;
     text-align: right;
     white-space: nowrap;
 }
@@ -335,4 +335,12 @@
     max-height: 150px;
     overflow: auto;
     white-space: pre-wrap;
+}
+
+.workflow-clone-modal__panel {
+    max-width: 980px;
+}
+
+.workflow-clone-modal__panel .workflow-form-actions {
+    padding-bottom: 0;
 }

@@ -5,6 +5,7 @@
     <AspNetCoreHostingModel>OutOfProcess</AspNetCoreHostingModel>
     <AssemblyName>IoTGUI</AssemblyName>
     <UserSecretsId>a578e401-333d-4314-ab55-c5f8df94e55e</UserSecretsId>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;publish_output\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">

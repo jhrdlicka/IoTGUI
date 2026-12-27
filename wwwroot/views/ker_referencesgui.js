@@ -20,13 +20,14 @@ app.service('model_ker_reference', function ($rootScope, $http, serverUpdateHub,
         if (pItem.xreftab && (pItem.xreftab.reftabnm == pItem.reftabnm))
             return;
 
-        pItem.xreftab = $rootScope.ker_reftabs.find(i => i.reftabnm == pItem.reftabnm);
-        if (!pItem.xreftab) {
-            // item not found in the collection
-            // call add_new_item and connect it to the new one
-            // or raise an error
-            $rootScope.showerror(myscope, 'indexDevice', null);
+        if (!angular.isArray($rootScope.ker_reftabs)) {
+            pItem.xreftab = null;
+            return;
         }
+
+        pItem.xreftab = $rootScope.ker_reftabs.find(i => i.reftabnm == pItem.reftabnm);
+        if (!pItem.xreftab)
+            return;
 
         if (!pItem.xreftab.xreferences)
             pItem.xreftab.xreferences = [];
@@ -47,6 +48,11 @@ app.service('model_ker_reference', function ($rootScope, $http, serverUpdateHub,
 
         var lIndex;
         var lItem;
+
+        if (!angular.isArray($rootScope.ker_references))
+            $rootScope.ker_references = [];
+        if (!angular.isArray($rootScope.ker_reftabs))
+            $rootScope.ker_reftabs = [];
 
         if ((lMsg.operationtxt == "insert") || (lMsg.operationtxt == "update")) {
             if (lMsg.operationtxt == "insert")

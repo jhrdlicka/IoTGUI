@@ -18,13 +18,14 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
         if (pItem.xdevice && (pItem.xdevice.id == pItem.deviceid))
             return;
 
-        pItem.xdevice = $rootScope.iot_devices.find(dev => dev.id == pItem.deviceid);
-        if (!pItem.xdevice) {
-            // item not found in the collection
-            // call add_new_item and connect it to the new one
-            // or raise an error
-            $rootScope.showerror(myscope, 'indexDevice', null);
+        if (!angular.isArray($rootScope.iot_devices)) {
+            pItem.xdevice = null;
+            return;
         }
+
+        pItem.xdevice = $rootScope.iot_devices.find(dev => dev.id == pItem.deviceid);
+        if (!pItem.xdevice)
+            return;
 
         if (!pItem.xdevice.xsamples)
             pItem.xdevice.xsamples = [];
@@ -48,6 +49,11 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
         var lIndex;
         var lItem;
 
+        if (!angular.isArray($rootScope.iot_samples))
+            $rootScope.iot_samples = [];
+        if (!angular.isArray($rootScope.iot_devices))
+            $rootScope.iot_devices = [];
+
         if ((lMsg.operationtxt == "insert") || (lMsg.operationtxt == "update")) {
             if (lMsg.operationtxt == "insert")
                 $rootScope.log(myscope, 'SignalR', "A new item created", null, pMessage, "info");
@@ -56,28 +62,22 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
 
             lItem = $rootScope.iot_samples.find(i => i.id == lMsg.id);
             if (lItem === undefined) {
-                if (lMsg.operationtxt == "update") {
-                    $rootScope.showerror(myscope, 'loadData', {
-                        status: 500, statusText: 'UpdatedRecordNotFound: ' + lMsg.id
-                    });
-                }
+                if (lMsg.operationtxt == "update")
+                    return;
+
                 lIndex = $rootScope.iot_samples.push({ id: lMsg.id }) - 1;
                 $rootScope.iot_samples[lIndex].index = lIndex;
             }
             else
                 lIndex = lItem.index;
-            $rootScope.model_iot_sample.loadRecord(lIndex, null);
+            $rootScope.model_iot_sample.loadRecord(lIndex, null, lMsg.operationtxt == "update");
         };
 
         if (lMsg.operationtxt == "delete") {
             $rootScope.log(myscope, 'SignalR', "An item deleted", null, pMessage, "info");
             lItem = $rootScope.iot_samples.find(i => i.id == lMsg.id);
-            if (lItem === undefined) {
-                $rootScope.showerror(myscope, 'loadData', {
-                    status: 500, statusText: 'DeletedRecordNotFound: ' + lMsg.id
-                });
+            if (lItem === undefined)
                 return;
-            }
 
             /*
             if (
@@ -110,8 +110,12 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
     };
 
     $rootScope.model_iot_sample.loadData = function (pForce) {
+        $rootScope.serverUpdateHub.init();
+        $rootScope.serverUpdateHub.connection.off("iot_sample");
+        $rootScope.serverUpdateHub.connection.on("iot_sample", function (pMessage) { $rootScope.model_iot_sample.serverUpdateHubMsgResolve(pMessage) });
+
         if ($rootScope.model_iot_sample.loaded) {
-            if (!pForce)  // avoid double-loading
+            if (!pForce)  // cached data, but restore the live SignalR handler
                 return;
             else {
                 // delete all relations to the entity from the model - data are fe-fetched from the database;             
@@ -130,12 +134,6 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
         $rootScope.model_iot_sample.loading = true;
 
         $rootScope.iot_samples = null;
-
-        // initialize SignalR incremental updates
-        $rootScope.serverUpdateHub.init();
-        $rootScope.serverUpdateHub.connection.off("iot_sample");
-        $rootScope.serverUpdateHub.connection.on("iot_sample", function (pMessage) { $rootScope.model_iot_sample.serverUpdateHubMsgResolve(pMessage) });
-
 
         $rootScope.log(myscope, 'loadData', "start loading samples", null, null, "info");
         $http({
@@ -224,7 +222,7 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
 
     }
 
-    $rootScope.model_iot_sample.loadRecord = function (pIndex, pNewRecord) {
+    $rootScope.model_iot_sample.loadRecord = function (pIndex, pNewRecord, pSilentNotFound) {
         var lItem = $rootScope.iot_samples[pIndex];
         var lId = lItem.id;
         if (lItem.xdevice)
@@ -267,6 +265,11 @@ app.service('model_iot_sample', function ($rootScope, $http, serverUpdateHub) {
                     indexDevice($rootScope.iot_samples[pIndex]);
                     //                indexCalendarday($rootScope.iot_samples[pIndex]);
                 }, function error(error) {
+                    if (pSilentNotFound && error.status === 404) {
+                        if ($rootScope.iot_samples[pIndex] && $rootScope.iot_samples[pIndex].id == lId)
+                            $rootScope.iot_samples.splice(pIndex, 1);
+                        return;
+                    }
                     $rootScope.showerror(myscope, 'loadRecord', error);
                 });
         }

@@ -188,17 +188,16 @@ app.config(['$routeProvider', function ($routeProvider) {
         // Home
         .when("/", { templateUrl: "views/main.html", controller: "mainController", resolve: apiConfigurationResolve })
         // Pages
-        .when("/fetch", { templateUrl: "views/fetch-data.html", controller: "fetchDataController" })
         .when("/ker_reftabs", { templateUrl: "views/ker_reftabsgui.html", controller: "ker_reftabcontroller", resolve: apiConfigurationResolve })
         .when("/ker_references", { templateUrl: "views/ker_referencesgui.html", controller: "ker_referencecontroller", resolve: apiConfigurationResolve })
         .when("/iot_devices", { mode:"list", templateUrl: "views/iot_devicesgui.html", controller: "iot_devicecontroller", resolve: apiConfigurationResolve })
         .when("/iot_samples", { mode: "list", templateUrl: "views/iot_samplesgui.html", controller: "iot_samplecontroller", resolve: apiConfigurationResolve })
         .when("/iot_tasks", { mode: "list", templateUrl: "views/iot_tasksgui.html?v=202612252152", controller: "iot_taskcontroller", resolve: apiConfigurationResolve })
-        .when("/administration/workflows", { templateUrl: "views/workflowlist.html?v=202612261858", controller: "workflowListController", resolve: apiConfigurationResolve })
-        .when("/administration/workflows/new", { templateUrl: "views/workflowedit.html?v=202612261858", controller: "workflowEditController", resolve: apiConfigurationResolve })
-        .when("/administration/workflows/:id/edit", { templateUrl: "views/workflowedit.html?v=202612261858", controller: "workflowEditController", resolve: apiConfigurationResolve })
-        .when("/administration/workflows/monitoring", { templateUrl: "views/workflowmonitoring.html?v=202612261858", controller: "workflowRunMonitoringController", resolve: apiConfigurationResolve })
-        .when("/administration/workflows/:workflowId/monitoring", { templateUrl: "views/workflowmonitoring.html?v=202612261858", controller: "workflowRunMonitoringController", resolve: apiConfigurationResolve })
+        .when("/administration/workflows", { templateUrl: "views/workflowlist.html", controller: "workflowListController", resolve: apiConfigurationResolve })
+        .when("/administration/workflows/new", { templateUrl: "views/workflowedit.html", controller: "workflowEditController", resolve: apiConfigurationResolve })
+        .when("/administration/workflows/:id/edit", { templateUrl: "views/workflowedit.html", controller: "workflowEditController", resolve: apiConfigurationResolve })
+        .when("/administration/workflows/monitoring", { templateUrl: "views/workflowmonitoring.html", controller: "workflowRunMonitoringController", resolve: apiConfigurationResolve })
+        .when("/administration/workflows/:workflowId/monitoring", { templateUrl: "views/workflowmonitoring.html", controller: "workflowRunMonitoringController", resolve: apiConfigurationResolve })
         .when("/lights", { templateUrl: "views/iot_lightsparking.html", controller: "iot_deviceparkingspotcontroller", resolve: apiConfigurationResolve })
         // else 404
         .otherwise("/404", { templateUrl: "views/shared/404.html", controller: "commonController" });
@@ -239,7 +238,7 @@ app.controller('commonController', function ($scope, $http, $filter) {
 
 
 app.service('serverUpdateHub', function ($rootScope) {
-    $rootScope.serverUpdateHub = { packageName: 'serverUpdateHub' };
+    $rootScope.serverUpdateHub = { packageName: 'serverUpdateHub' }; 
     var myscope = $rootScope.serverUpdateHub;
 
     $rootScope.serverUpdateHub.init = function () {
@@ -251,9 +250,6 @@ app.service('serverUpdateHub', function ($rootScope) {
         $rootScope.serverUpdateHub.connection = new signalR.HubConnectionBuilder().withUrl($rootScope.ApiAddress + "ServerUpdateHub").configureLogging(signalR.LogLevel.Warning).build();
 
         async function start() {
-            // Guard: only start if truly disconnected – prevents multiple concurrent retry loops
-            if ($rootScope.serverUpdateHub.connection.state !== signalR.HubConnectionState.Disconnected)
-                return;
             try {
                 await $rootScope.serverUpdateHub.connection.start();
                 $rootScope.log(myscope, 'init', "SignalR Connected...", null, null, "success");
@@ -265,13 +261,11 @@ app.service('serverUpdateHub', function ($rootScope) {
         // Expose reconnect so loadData(force) can trigger it
         $rootScope.serverUpdateHub.reconnect = start;
 
-        $rootScope.serverUpdateHub.connection.onclose(function () {
-            setTimeout(start, 2000);
-        });
-
+        $rootScope.serverUpdateHub.connection.onclose(start);
         $rootScope.serverUpdateHub.connection.on("broadcastMessage", function (user, message) {
             $rootScope.log(myscope, 'init', message, "SignalR message received", null, "info");
         });
+
 
         start();
     };

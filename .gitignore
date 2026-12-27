@@ -356,3 +356,6 @@ MigrationBackup/
 appsettings.production.json
 Properties/PublishProfiles/*.pubxml.user
 .vs/CopilotSnapshots/
+
+# Temporary downloaded packages and session extracts
+/session-signalr-*/

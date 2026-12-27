@@ -45,8 +45,10 @@
                         <th>Stav</th>
                         <th>Interval</th>
                         <th>Časová zóna</th>
-                        <th>Podmínky</th>
-                        <th>Akce</th>
+                        <th>Zdroj (device)</th>
+                        <th>Doba (s)</th>
+                        <th>Cíl (device)</th>
+                        <th>Příkaz</th>
                         <th>Poslední změna</th>
                         <th class="workflow-table__actions">Akce</th>
                     </tr>
@@ -65,10 +67,13 @@
                         </td>
                         <td>{{workflow.intervalseconds}} s</td>
                         <td>{{workflow.timezone}}</td>
-                        <td>{{workflowCount(workflow, 'conditions')}}</td>
-                        <td>{{workflowCount(workflow, 'actions')}}</td>
+                        <td>{{workflowSourceDevice(workflow)}}</td>
+                        <td>{{workflowDuration(workflow)}}</td>
+                        <td>{{workflowTargetDevice(workflow)}}</td>
+                        <td>{{workflowCommand(workflow)}}</td>
                         <td>{{workflow.updated_at | date:'dd.MM.yyyy HH:mm:ss'}}</td>
                         <td class="workflow-table__actions">
+                            <button class="btn btn-xs btn-success" type="button" ng-click="openCloneDialog(workflow)" ng-disabled="busyId">Klonuj</button>
                             <button class="btn btn-xs btn-info" type="button" ng-click="monitor(workflow)" ng-disabled="busyId">Monitoring</button>
                             <button class="btn btn-xs btn-primary" type="button" ng-click="edit(workflow)" ng-disabled="busyId">Upravit</button>
                             <button class="btn btn-xs btn-default" type="button" ng-click="toggle(workflow)" ng-disabled="busyId">
@@ -79,6 +84,135 @@
                     </tr>
                 </tbody>
             </table>
+        </div>
+    </div>
+
+    <div class="workflow-run-detail-modal" ng-if="cloneDialog.open" role="dialog" aria-modal="true" aria-label="Klonuj workflow">
+        <div class="workflow-run-detail-modal__backdrop" ng-click="closeCloneDialog()"></div>
+        <div class="workflow-run-detail-modal__panel workflow-clone-modal__panel">
+            <div class="workflow-run-detail-modal__header">
+                <h3>Klonuj workflow</h3>
+                <button type="button" class="btn btn-default btn-sm" ng-click="closeCloneDialog()" ng-disabled="cloneDialog.saving">Zavřít</button>
+            </div>
+            <div class="workflow-run-detail-modal__content" ng-if="cloneDialog.sourceWorkflow">
+                <div class="alert alert-info">
+                    Vznikne nová samostatná workflow entita s vlastním stavem a historií. Zdrojová workflow zůstane beze změny.
+                </div>
+                <div class="alert alert-warning" ng-if="cloneDialog.sourceDefinitionWarning">{{cloneDialog.sourceDefinitionWarning}}</div>
+                <div class="alert alert-danger" ng-if="cloneDialog.backendError">{{cloneDialog.backendError}}</div>
+                <div class="alert alert-danger" ng-if="cloneDialog.validationErrors.length">
+                    <strong>Formulář obsahuje chyby:</strong>
+                    <ul><li ng-repeat="validationError in cloneDialog.validationErrors">{{validationError}}</li></ul>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-8">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('name')}">
+                            <label>Název instance *</label>
+                            <input class="form-control" type="text" ng-model="cloneDialog.form.name">
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('name')">{{getCloneFieldError('name')}}</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="checkbox">
+                            <label><input type="checkbox" ng-model="cloneDialog.submitActivationAfterCreate"> Po vytvoření chci instanci následně aktivovat</label>
+                            <p class="help-block">Instance se vždy vytvoří vypnutá a musí projít ověřením.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Popis</label>
+                    <textarea class="form-control" rows="2" ng-model="cloneDialog.form.description"></textarea>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('deviceCode')}">
+                            <label>Zdrojové zařízení (deviceCode) *</label>
+                            <workflow-device-picker devices="cloneDevices" ng-model="cloneDialog.form.deviceCode" ng-change="onCloneDeviceChanged()"></workflow-device-picker>
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('deviceCode')">{{getCloneFieldError('deviceCode')}}</p>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('targetDeviceCode')}">
+                            <label>Cílové zařízení (targetDeviceCode) *</label>
+                            <workflow-device-picker devices="cloneDevices" ng-model="cloneDialog.form.targetDeviceCode" ng-change="onCloneTargetChanged()"></workflow-device-picker>
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('targetDeviceCode')">{{getCloneFieldError('targetDeviceCode')}}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('durationSeconds')}">
+                            <label>Doba platnosti (durationSeconds) *</label>
+                            <input class="form-control" type="number" min="1" step="1" ng-model="cloneDialog.form.durationSeconds">
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('durationSeconds')">{{getCloneFieldError('durationSeconds')}}</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('intervalSeconds')}">
+                            <label>Interval vyhodnocení (s)</label>
+                            <input class="form-control" type="number" min="5" step="1" ng-model="cloneDialog.form.intervalSeconds">
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('intervalSeconds')">{{getCloneFieldError('intervalSeconds')}}</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label>Časová zóna</label>
+                            <input class="form-control" type="text" ng-model="cloneDialog.form.timezone">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row" ng-if="cloneDialog.sourceInfo && cloneDialog.sourceInfo.conditionOptions.length > 1">
+                    <div class="col-md-6">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('conditionKey')}">
+                            <label>Parametrizovaná podmínka *</label>
+                            <select class="form-control" ng-model="cloneDialog.form.conditionKey" ng-change="onCloneConditionChanged()" ng-options="option.key as option.label for option in cloneDialog.sourceInfo.conditionOptions"></select>
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('conditionKey')">{{getCloneFieldError('conditionKey')}}</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="alert alert-warning" ng-if="cloneDialog.sourceInfo && cloneDialog.sourceInfo.conditionOptions.length === 1 && !cloneDialog.sourceInfo.conditionOptions[0].isSupported">
+                    Zdrojová workflow obsahuje podmínku typu {{cloneDialog.sourceInfo.conditionOptions[0].condition.type}}. Klonování podporuje pouze sample_duration.
+                </div>
+
+                <div class="row" ng-if="cloneDialog.sourceInfo && cloneDialog.sourceInfo.actionOptions.length > 1">
+                    <div class="col-md-6">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('actionIndex')}">
+                            <label>Akce pro parametrizaci *</label>
+                            <select class="form-control" ng-model="cloneDialog.form.actionIndex" ng-change="onCloneActionChanged()" ng-options="option.index as option.label for option in cloneDialog.sourceInfo.actionOptions"></select>
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('actionIndex')">{{getCloneFieldError('actionIndex')}}</p>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('command')}">
+                            <label>Příkaz *</label>
+                            <input class="form-control" type="text" ng-model="cloneDialog.form.command">
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('command')">{{getCloneFieldError('command')}}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row" ng-if="cloneDialog.sourceInfo && cloneDialog.sourceInfo.actionOptions.length <= 1">
+                    <div class="col-md-12">
+                        <div class="form-group" ng-class="{'has-error': hasCloneFieldError('command')}">
+                            <label>Příkaz *</label>
+                            <input class="form-control" type="text" ng-model="cloneDialog.form.command">
+                            <p class="help-block text-danger" ng-if="hasCloneFieldError('command')">{{getCloneFieldError('command')}}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="workflow-form-actions">
+                    <button class="btn btn-default" type="button" ng-click="closeCloneDialog()" ng-disabled="cloneDialog.saving">Zrušit</button>
+                    <button class="btn btn-success" type="button" ng-click="submitClone()" ng-disabled="cloneDialog.saving || cloneDevicesLoading">
+                        {{cloneDialog.saving ? 'Klonuji...' : 'Klonuj'}}
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 </div>

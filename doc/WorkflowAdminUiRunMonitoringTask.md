@@ -40,7 +40,7 @@ Pozor: backend aktuálně serializuje entity názvy převážně ve snake_case. 
 GET /api/workflows/{workflowId}/runs?take=50
 ```
 
-- `take` je omezeno backendem na rozsah 1–200,
+- `take` je omezeno backendem na rozsah 1–5000,
 - výsledky jsou řazeny od nejnovějšího,
 - `404` znamená neexistující workflow.
 

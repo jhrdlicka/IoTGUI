@@ -18,13 +18,14 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
         if (pItem.xdevice && (pItem.xdevice.id == pItem.deviceid))
             return;
 
-        pItem.xdevice = $rootScope.iot_devices.find(dev => dev.id == pItem.deviceid);
-        if (!pItem.xdevice) {
-            // item not found in the collection
-            // call add_new_item and connect it to the new one
-            // or raise an error
-            $rootScope.showerror(myscope, 'indexDevice', null);
+        if (!angular.isArray($rootScope.iot_devices)) {
+            pItem.xdevice = null;
+            return;
         }
+
+        pItem.xdevice = $rootScope.iot_devices.find(dev => dev.id == pItem.deviceid);
+        if (!pItem.xdevice)
+            return;
 
         if (!pItem.xdevice.xtasks)
             pItem.xdevice.xtasks = [];
@@ -47,6 +48,11 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
 
         var lIndex;
         var lItem;
+
+        if (!angular.isArray($rootScope.iot_tasks))
+            $rootScope.iot_tasks = [];
+        if (!angular.isArray($rootScope.iot_devices))
+            $rootScope.iot_devices = [];
 
         if ((lMsg.operationtxt == "insert") || (lMsg.operationtxt == "update")) {
             if (lMsg.operationtxt == "insert")
@@ -112,6 +118,10 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
     };
 
     $rootScope.model_iot_task.loadData = function (pForce) {
+        $rootScope.serverUpdateHub.init();
+        $rootScope.serverUpdateHub.connection.off("iot_task");
+        $rootScope.serverUpdateHub.connection.on("iot_task", function (pMessage) { $rootScope.model_iot_task.serverUpdateHubMsgResolve(pMessage) });
+
         if ($rootScope.model_iot_task.loaded) {
             if (!pForce)  // avoid double-loading
                 return;
@@ -129,11 +139,6 @@ app.service('model_iot_task', function ($rootScope, $http, serverUpdateHub) {
         $rootScope.model_iot_task.loading = true;
 
         $rootScope.iot_tasks = null;
-
-        // initialize SignalR incremental updates
-        $rootScope.serverUpdateHub.init();
-        $rootScope.serverUpdateHub.connection.off("iot_task");
-        $rootScope.serverUpdateHub.connection.on("iot_task", function (pMessage) { $rootScope.model_iot_task.serverUpdateHubMsgResolve(pMessage) });
 
 
         $rootScope.log(myscope, 'loadData', "start loading tasks", null, null, "info");

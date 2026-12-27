@@ -18,9 +18,9 @@ wwwroot/app.js
   - resolve čekající na načtení ApiAddress
 
 wwwroot/views/workflowadmin.js
-  - workflowApi: REST model, parser definitionjson, dry-run evaluate endpoint
+  - workflowApi: REST model, parser definitionjson, dry-run evaluate endpoint, clone endpoint
   - workflowDevicePicker: vyhledávač zařízení
-  - workflowListController: seznam, filtry, bezpečná aktivace/deaktivace/delete + re-fetch detailu
+  - workflowListController: seznam, filtry, bezpečná aktivace/deaktivace/delete + re-fetch detailu + dialog klonování instance
   - workflowEditController: editor, lokální validace, field-level chyby, ověření, aktivace/deaktivace, payload a JSON náhled
 
 wwwroot/views/workflowlist.html
@@ -64,8 +64,9 @@ wwwroot/workflow-admin.css
 7. Vytvoření používá `POST`, editace `PUT`; po mutaci se dotáhne autoritativní detail `GET /api/workflows/{id}`.
 8. Ověření používá `POST /api/workflows/{id}/evaluate` s `dryRun: true`.
 9. Aktivace/deaktivace používá `PUT /api/workflows/{id}/enable|disable`; po úspěchu (`204`) se znovu načte detail.
-10. Monitoring načítá paralelně historii runů (`GET /api/workflows/{id}/runs?take=`) a aktuální state (`GET /api/workflows/{id}/state`) se zachováním posledních dat při dílčím selhání.
-11. Detail runu umí načíst detail vytvořeného tasku přes stávající endpoint `GET /api/iot_task/{id}`.
+10. Klonování instance používá `POST /api/workflows/{id}/clone` a vždy odesílá `enabled: false`; po `201` se načte autoritativní detail nové workflow.
+11. Monitoring načítá paralelně historii runů (`GET /api/workflows/{id}/runs?take=`) a aktuální state (`GET /api/workflows/{id}/state`) se zachováním posledních dat při dílčím selhání. Možnost `take` je rozšířena až na 5000 záznamů. Obnovování průběžných runů a state probíhá přes SignalR události `iot_workflow_run` a `iot_workflow_state`; 15sekundový polling není použit.
+12. Detail runu umí načíst detail vytvořeného tasku přes stávající endpoint `GET /api/iot_task/{id}`.
 
 ## Podporované podmínky
 
@@ -109,6 +110,8 @@ Editor má dvouvrstvou ochranu:
 Aktivaci lze provést až když je workflow uložená, bez neuložených změn a aktuální uložená verze má úspěšný dry-run. Aktivace/deaktivace běží odděleně přes endpointy `enable/disable`.
 
 Monitoring běhů rozlišuje stavy `RUNNING/EVALUATED/NO_ACTION/ACTION_CREATED/FAILED`, výsledky `SPLNĚNO/NESPLNĚNO/NEZNÁMÉ`, nekonzistenci `ACTION_CREATED` bez `created_task_id`, chybný/neparsovatelný snapshot a dostupnost navázaného tasku. Auto-refresh lze zapnout/vypnout; po `401/403` se automatické obnovování zastaví.
+
+Na seznamu workflow je dostupné **Vytvořit instanci**: dialog umožní parametricky naklonovat workflow pro jiné zařízení (device/target/duration/command/interval/timezone), validuje vstupy na klientovi a po úspěchu otevře editor nové instance s upozorněním na nutnost dry-run ověření před aktivací.
 
 UI rozlišuje načítání, ukládání, ověřování, aktivaci, deaktivaci, prázdný seznam, serverovou validaci 400, oprávnění 401/403, 404 a síťovou/serverovou chybu. Neplatný uložený `definitionjson` se automaticky nepřepisuje; uživatel musí explicitně potvrdit reset do nové definice.
 

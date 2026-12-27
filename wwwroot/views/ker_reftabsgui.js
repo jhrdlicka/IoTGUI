@@ -17,6 +17,9 @@ app.service('model_ker_reftab', function ($rootScope, $http, serverUpdateHub) {
         var lIndex;
         var lItem;
 
+        if (!angular.isArray($rootScope.ker_reftabs))
+            $rootScope.ker_reftabs = [];
+
         if ((lMsg.operationtxt == "insert") || (lMsg.operationtxt == "update")) {
             if (lMsg.operationtxt == "insert")
                 $rootScope.log(myscope, 'SignalR', "A new item created", null, pMessage, "info");

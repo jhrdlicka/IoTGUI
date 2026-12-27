@@ -18,13 +18,14 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
         if (pItem.xmasterdevice && (pItem.xmasterdevice.id==pItem.masterdeviceid))
             return; 
 
-        pItem.xmasterdevice = $rootScope.iot_devices.find(dev => dev.id == pItem.masterdeviceid);
-        if (!pItem.xmasterdevice) {
-            // item not found in the collection
-            // call add_new_item and connect it to the new one
-            // or raise an error
-            $rootScope.showerror(myscope, 'indexMasterdevice', null);
+        if (!angular.isArray($rootScope.iot_devices)) {
+            pItem.xmasterdevice = null;
+            return;
         }
+
+        pItem.xmasterdevice = $rootScope.iot_devices.find(dev => dev.id == pItem.masterdeviceid);
+        if (!pItem.xmasterdevice)
+            return;
 
         if (!pItem.xmasterdevice.xsubdevices)
             pItem.xmasterdevice.xsubdevices = [];
@@ -45,6 +46,9 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
 
         var lIndex;
         var lItem;
+
+        if (!angular.isArray($rootScope.iot_devices))
+            $rootScope.iot_devices = [];
 
         if ((lMsg.operationtxt == "insert") || (lMsg.operationtxt == "update")) {
             if (lMsg.operationtxt == "insert")
@@ -105,6 +109,11 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
     };
 
     $rootScope.model_iot_device.loadData = function (pForce) {
+        $rootScope.serverUpdateHub.init();
+        $rootScope.serverUpdateHub.connection.off("iot_device");
+        $rootScope.serverUpdateHub.connection.off("iot_log");
+        $rootScope.serverUpdateHub.connection.on("iot_device", function (pMessage) { $rootScope.model_iot_device.serverUpdateHubMsgResolve(pMessage) });
+        $rootScope.serverUpdateHub.connection.on("iot_log", function (pMessage) { $rootScope.model_iot_device.serverUpdateHubMsgIgnore(pMessage) });
 
         if ($rootScope.model_iot_device.loaded) {
             if (!pForce)  // avoid double-loading
@@ -122,14 +131,9 @@ app.service('model_iot_device', function ($rootScope, $http, model_iot_sample, m
         $rootScope.iot_devices = null;
 
         // initialize SignalR incremental updates
-        $rootScope.serverUpdateHub.init();
         // If force refresh, try to reconnect SignalR if it dropped
         if (pForce && $rootScope.serverUpdateHub.reconnect)
             $rootScope.serverUpdateHub.reconnect();
-        $rootScope.serverUpdateHub.connection.off("iot_device");
-        $rootScope.serverUpdateHub.connection.off("iot_log");
-        $rootScope.serverUpdateHub.connection.on("iot_device", function (pMessage) { $rootScope.model_iot_device.serverUpdateHubMsgResolve(pMessage) });
-        $rootScope.serverUpdateHub.connection.on("iot_log", function (pMessage) { $rootScope.model_iot_device.serverUpdateHubMsgIgnore(pMessage) });
 
         $http({
             headers: { "Content-Type": "application/json" },
@@ -522,7 +526,11 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
         }
 
         angular.forEach(lItems, function (lDevice, index) {
-            lSamples_Device = $rootScope.iot_samples.filter((i) => i.xdevice.code === lDevice.code);
+            lSamples_Device = angular.isArray($rootScope.iot_samples)
+                ? $rootScope.iot_samples.filter(function (i) {
+                    return i && i.xdevice && i.xdevice.code === lDevice.code;
+                })
+                : [];
 
             /*
             lDay = lSamples_Device.reduce(function (a, b) { return a.xcalendarday.date < a.xcalendarday.date ? a : b; });
@@ -808,8 +816,10 @@ app.controller('iot_devicecontroller', function ($scope, $http, $uibModal, $root
             angular.forEach(lItems, function (item, index) {
 
                 if (item.xsamples) {
-                    lAxeX = item.xsamples.sort(function compare(a, b) { return a.timestamptime - b.timestamptime}).map(a => a.timestamptime);
-                    lAxeY = item.xsamples.sort(function compare(a, b) { return a.timestamptime - b.timestamptime }).map(a => a.value);
+                    if (!angular.isArray(item.xsamples))
+                        item.xsamples = [];
+                    lAxeX = item.xsamples.slice().sort(function compare(a, b) { return a.timestamptime - b.timestamptime}).map(a => a.timestamptime);
+                    lAxeY = item.xsamples.slice().sort(function compare(a, b) { return a.timestamptime - b.timestamptime }).map(a => a.value);
                 } else {
                     lAxeX = [];
                     lAxeY = [];
@@ -1002,6 +1012,8 @@ app.controller('iot_deviceparkingspotcontroller', function ($scope, $uibModal, $
             return;
         }
             
+        if (!angular.isArray($rootScope.iot_devices))
+            return;
         var lDevice = $rootScope.iot_devices.find(dev => dev.code == "LIGHTSPARKINGVOLTAGE");
         if (!lDevice)
             $scope.LIGHTSPARKINGVOLTAGEindex = null;
@@ -1030,7 +1042,11 @@ app.controller('iot_deviceparkingspotcontroller', function ($scope, $uibModal, $
 
 
     $scope.on = function () {
-        var lRelayDevice = $rootScope.iot_devices.find(dev => dev.code == "LIGHTSPARKING");
+        var lRelayDevice = angular.isArray($rootScope.iot_devices)
+            ? $rootScope.iot_devices.find(dev => dev.code == "LIGHTSPARKING")
+            : null;
+        if (!lRelayDevice)
+            return;
 
         lTask = {
             deviceid: lRelayDevice.id, 
@@ -1042,7 +1058,11 @@ app.controller('iot_deviceparkingspotcontroller', function ($scope, $uibModal, $
     };
 
     $scope.off = function () {
-        var lRelayDevice = $rootScope.iot_devices.find(dev => dev.code == "LIGHTSPARKING");
+        var lRelayDevice = angular.isArray($rootScope.iot_devices)
+            ? $rootScope.iot_devices.find(dev => dev.code == "LIGHTSPARKING")
+            : null;
+        if (!lRelayDevice)
+            return;
 
         lTask = {
             deviceid: lRelayDevice.id, 

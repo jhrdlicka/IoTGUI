@@ -1,3 +1,18 @@
+function parseNullableBoolean(value) {
+    if (typeof value === 'boolean')
+        return value;
+    if (typeof value === 'number')
+        return value !== 0;
+    if (typeof value === 'string') {
+        var normalized = value.trim().toLowerCase();
+        if (normalized === 'true' || normalized === '1')
+            return true;
+        if (normalized === 'false' || normalized === '0')
+            return false;
+    }
+    return null;
+}
+
 app.factory('workflowApi', function ($http, $rootScope) {
     function apiUrl(suffix) {
         return $rootScope.ApiAddress + 'api/workflows' + (suffix || '');
@@ -52,34 +67,66 @@ app.factory('workflowApi', function ($http, $rootScope) {
         return isNaN(parsed.getTime()) ? null : parsed;
     }
 
+    function parseJsonObject(value, fieldName) {
+        var raw = value;
+
+        for (var attempt = 0; attempt < 3; attempt++) {
+            if (!raw)
+                return { data: null, parseError: null };
+
+            if (typeof raw === 'object')
+                return { data: raw, parseError: null };
+
+            if (typeof raw !== 'string')
+                return { data: null, parseError: fieldName + ' není validní JSON objekt.' };
+
+            var text = raw.trim();
+            if (!text)
+                return { data: null, parseError: null };
+
+            try {
+                raw = JSON.parse(text);
+            } catch (error) {
+                return { data: null, parseError: error.message || 'Neplatný ' + fieldName + '.' };
+            }
+
+            if (typeof raw === 'object')
+                return { data: raw, parseError: null };
+        }
+
+        return { data: null, parseError: 'Příliš mnoho JSON vrstev pro ' + fieldName + '.' };
+    }
+
     function normalizeSnapshot(snapshotJson) {
         if (!snapshotJson)
             return { data: null, parseError: null };
 
-        var raw;
-        try {
-            raw = typeof snapshotJson === 'string' ? JSON.parse(snapshotJson) : snapshotJson;
-        } catch (error) {
-            return { data: null, parseError: error.message || 'Neplatný snapshot_json.' };
-        }
+        var parsed = parseJsonObject(snapshotJson, 'snapshot_json');
+        if (!parsed.data)
+            return parsed.data === null && !parsed.parseError
+                ? { data: null, parseError: null }
+                : { data: null, parseError: parsed.parseError || 'Snapshot neobsahuje JSON objekt.' };
 
-        if (!raw || typeof raw !== 'object')
-            return { data: null, parseError: 'Snapshot neobsahuje JSON objekt.' };
+        var raw = parsed.data;
 
         var conditions = raw.Conditions || raw.conditions || [];
         if (!angular.isArray(conditions))
             conditions = [];
 
+        var snapshotResult = typeof raw.Result !== 'undefined' && raw.Result !== null
+            ? raw.Result
+            : raw.result;
+
         return {
             data: {
-                result: typeof raw.Result !== 'undefined' ? raw.Result : (typeof raw.result !== 'undefined' ? raw.result : null),
+                result: parseNullableBoolean(snapshotResult),
                 evaluatedAtUtc: raw.EvaluatedAtUtc || raw.evaluatedAtUtc || null,
                 wouldCreateAction: typeof raw.WouldCreateAction !== 'undefined' ? !!raw.WouldCreateAction : !!raw.wouldCreateAction,
                 conditions: conditions.map(function (condition) {
                     return {
                         key: condition.Key || condition.key || '',
                         type: condition.Type || condition.type || '',
-                        result: typeof condition.Result !== 'undefined' ? condition.Result : (typeof condition.result !== 'undefined' ? condition.result : null),
+                        result: parseNullableBoolean(typeof condition.Result !== 'undefined' ? condition.Result : condition.result),
                         reason: condition.Reason || condition.reason || null,
                         value: typeof condition.Value !== 'undefined' ? condition.Value : (typeof condition.value !== 'undefined' ? condition.value : null),
                         previousValue: typeof condition.PreviousValue !== 'undefined' ? condition.PreviousValue : (typeof condition.previousValue !== 'undefined' ? condition.previousValue : null),
@@ -98,7 +145,10 @@ app.factory('workflowApi', function ($http, $rootScope) {
         run.workflowid = run.workflowid || run.workflowId || run.WorkflowId || null;
         run.started_at = run.started_at || run.startedAt || run.StartedAt || null;
         run.finished_at = run.finished_at || run.finishedAt || run.FinishedAt || null;
-        run.condition_result = typeof run.condition_result !== 'undefined' ? run.condition_result : (typeof run.conditionResult !== 'undefined' ? run.conditionResult : null);
+        run.condition_result = parseNullableBoolean(
+            typeof run.condition_result !== 'undefined' ? run.condition_result :
+            (typeof run.conditionResult !== 'undefined' ? run.conditionResult :
+            (typeof run.ConditionResult !== 'undefined' ? run.ConditionResult : null)));
         run.snapshot_json = run.snapshot_json || run.snapshotJson || run.SnapshotJson || null;
         run.error_message = run.error_message || run.errorMessage || run.ErrorMessage || null;
         run.created_task_id = typeof run.created_task_id !== 'undefined' ? run.created_task_id : (typeof run.createdTaskId !== 'undefined' ? run.createdTaskId : null);
@@ -106,9 +156,11 @@ app.factory('workflowApi', function ($http, $rootScope) {
         var snapshot = normalizeSnapshot(run.snapshot_json);
         run.snapshot = snapshot.data;
         run.snapshotParseError = snapshot.parseError;
+        if (run.condition_result === null && run.snapshot && run.snapshot.result !== null)
+            run.condition_result = run.snapshot.result;
         run.startedAt = parseApiDateTime(run.started_at);
         run.finishedAt = parseApiDateTime(run.finished_at);
-        run.status = (run.status || '').toUpperCase();
+        run.status = (run.status || run.Status || '').toString().trim().toUpperCase();
 
         return run;
     }
@@ -117,7 +169,10 @@ app.factory('workflowApi', function ($http, $rootScope) {
         var state = angular.copy(rawState || {});
         state.workflowid = state.workflowid || state.workflowId || state.WorkflowId || null;
         state.node_key = state.node_key || state.nodeKey || state.NodeKey || '';
-        state.last_result = typeof state.last_result !== 'undefined' ? state.last_result : (typeof state.lastResult !== 'undefined' ? state.lastResult : null);
+        state.last_result = parseNullableBoolean(
+            typeof state.last_result !== 'undefined' ? state.last_result :
+            (typeof state.lastResult !== 'undefined' ? state.lastResult :
+            (typeof state.LastResult !== 'undefined' ? state.LastResult : null)));
         state.condition_since = state.condition_since || state.conditionSince || state.ConditionSince || null;
         state.last_action_at = state.last_action_at || state.lastActionAt || state.LastActionAt || null;
         state.last_sample_id = typeof state.last_sample_id !== 'undefined' ? state.last_sample_id : (typeof state.lastSampleId !== 'undefined' ? state.lastSampleId : null);
@@ -134,11 +189,9 @@ app.factory('workflowApi', function ($http, $rootScope) {
         state.state = null;
         state.stateParseError = null;
         if (state.state_json) {
-            try {
-                state.state = JSON.parse(state.state_json);
-            } catch (error) {
-                state.stateParseError = error.message || 'Neplatný state_json.';
-            }
+            var parsedState = parseJsonObject(state.state_json, 'state_json');
+            state.state = parsedState.data;
+            state.stateParseError = parsedState.parseError;
         }
 
         return state;
@@ -204,11 +257,33 @@ app.factory('workflowApi', function ($http, $rootScope) {
                 data: { dryRun: true }
             });
         },
-        listRuns: function (workflowId, take, timeoutPromise) {
+        clone: function (id, payload) {
+            return $http({
+                method: 'POST',
+                url: apiUrl('/' + id + '/clone'),
+                headers: { 'Content-Type': 'application/json' },
+                withCredentials: true,
+                data: payload
+            });
+        },
+        listRuns: function (workflowId, take, filters, timeoutPromise) {
+            filters = filters || {};
+            var params = { take: take };
+            var statusFilter = filters.onlyActionCreated ? 'ACTION_CREATED' : (filters.status || 'all');
+            var resultFilter = filters.result || 'all';
+            if (statusFilter !== 'all')
+                params.status = statusFilter;
+            if (resultFilter !== 'all')
+                params.conditionResult = resultFilter;
+            if (filters.from)
+                params.from = filters.from instanceof Date ? filters.from.toISOString() : filters.from;
+            if (filters.to)
+                params.to = filters.to instanceof Date ? filters.to.toISOString() : filters.to;
+
             return $http({
                 method: 'GET',
                 url: apiUrl('/' + workflowId + '/runs'),
-                params: { take: take },
+                params: params,
                 withCredentials: true,
                 timeout: timeoutPromise
             }).then(function (response) {
@@ -331,7 +406,7 @@ app.directive('workflowDevicePicker', function () {
     };
 });
 
-app.controller('workflowListController', function ($scope, $rootScope, $location, workflowApi, guialert) {
+app.controller('workflowListController', function ($scope, $rootScope, $location, $q, workflowApi, guialert) {
     $scope.packageName = 'workflowListController';
     $scope.controllerName = $scope.packageName;
     $scope.workflows = [];
@@ -343,8 +418,93 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
     };
     $scope.busyId = null;
 
+    $scope.cloneDevices = [];
+    $scope.cloneDevicesLoading = false;
+    $scope.cloneDialog = {
+        open: false,
+        sourceWorkflow: null,
+        sourceInfo: null,
+        sourceDefinitionWarning: null,
+        saving: false,
+        backendError: null,
+        validationErrors: [],
+        fieldErrors: {},
+        submitActivationAfterCreate: false,
+        targetTouched: false,
+        form: {
+            name: '',
+            description: '',
+            intervalSeconds: 60,
+            timezone: 'Europe/Prague',
+            deviceCode: '',
+            targetDeviceCode: '',
+            durationSeconds: 30,
+            command: '',
+            conditionKey: '',
+            actionIndex: 0
+        }
+    };
+
+    function normalizeText(value) {
+        return (value || '').toString().trim();
+    }
+
+    function getWorkflowInfo(workflow) {
+        var definition = workflow && workflow.definition ? workflow.definition : {};
+        var conditions = angular.isArray(definition.conditions) ? definition.conditions : [];
+        var actions = angular.isArray(definition.actions) ? definition.actions : [];
+
+        var firstDurationCondition = null;
+        for (var i = 0; i < conditions.length; i++) {
+            if (conditions[i].type === 'sample_duration') {
+                firstDurationCondition = conditions[i];
+                break;
+            }
+        }
+
+        var firstAction = actions.length ? actions[0] : null;
+        var firstCreateTaskAction = null;
+        var firstCreateTaskActionIndex = -1;
+        for (var j = 0; j < actions.length; j++) {
+            if (actions[j].type === 'create_task') {
+                firstCreateTaskAction = actions[j];
+                firstCreateTaskActionIndex = j;
+                break;
+            }
+        }
+
+        return {
+            conditions: conditions,
+            actions: actions,
+            firstDurationCondition: firstDurationCondition,
+            firstAction: firstAction,
+            firstCreateTaskAction: firstCreateTaskAction,
+            firstCreateTaskActionIndex: firstCreateTaskActionIndex
+        };
+    }
+
     $scope.workflowCount = function (workflow, property) {
         return workflow.definition && angular.isArray(workflow.definition[property]) ? workflow.definition[property].length : 0;
+    };
+
+    $scope.workflowSourceDevice = function (workflow) {
+        var info = getWorkflowInfo(workflow);
+        return info.firstDurationCondition && info.firstDurationCondition.deviceCode ? info.firstDurationCondition.deviceCode : '-';
+    };
+
+    $scope.workflowDuration = function (workflow) {
+        var info = getWorkflowInfo(workflow);
+        return info.firstDurationCondition && typeof info.firstDurationCondition.durationSeconds !== 'undefined' ? info.firstDurationCondition.durationSeconds : '-';
+    };
+
+    $scope.workflowTargetDevice = function (workflow) {
+        var info = getWorkflowInfo(workflow);
+        return info.firstCreateTaskAction && info.firstCreateTaskAction.targetDeviceCode ? info.firstCreateTaskAction.targetDeviceCode : '-';
+    };
+
+    $scope.workflowCommand = function (workflow) {
+        var info = getWorkflowInfo(workflow);
+        return info.firstCreateTaskAction && info.firstCreateTaskAction.command ? info.firstCreateTaskAction.command : '-';
     };
 
     $scope.filteredWorkflows = function () {
@@ -354,7 +514,17 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         return $scope.workflows.filter(function (workflow) {
             var name = (workflow.name || '').toLowerCase();
             var description = (workflow.description || '').toLowerCase();
-            var matchesSearch = !search || name.indexOf(search) !== -1 || description.indexOf(search) !== -1;
+            var sourceDevice = ($scope.workflowSourceDevice(workflow) || '').toLowerCase();
+            var targetDevice = ($scope.workflowTargetDevice(workflow) || '').toLowerCase();
+            var command = ($scope.workflowCommand(workflow) || '').toLowerCase();
+
+            var matchesSearch = !search ||
+                name.indexOf(search) !== -1 ||
+                description.indexOf(search) !== -1 ||
+                sourceDevice.indexOf(search) !== -1 ||
+                targetDevice.indexOf(search) !== -1 ||
+                command.indexOf(search) !== -1;
+
             var matchesState = stateFilter === 'all' ||
                 (stateFilter === 'enabled' && workflow.enabled) ||
                 (stateFilter === 'disabled' && !workflow.enabled);
@@ -366,7 +536,7 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         if (error.status === 401 || error.status === 403)
             return 'Nemáte oprávnění provést tuto administrativní operaci.';
         if (error.status === 404)
-            return 'Workflow API není na serveru dostupné (endpoint /api/workflows vrací 404). Je potřeba nasadit odpovídající verzi IoTAPI.';
+            return 'Požadovaná workflow nebyla nalezena.';
         if (error.data && error.data.error)
             return error.data.error;
         if (error.status === 0)
@@ -378,6 +548,306 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         $scope.error = errorMessage(error);
         $rootScope.showtoast('error', $scope.error, title || 'Workflow');
     }
+
+    function parseWorkflowIdFromResponse(response) {
+        var data = response ? response.data : null;
+        if (!data || typeof data !== 'object')
+            return null;
+
+        return data.id || data.Id || data.workflowId || data.workflowid || null;
+    }
+
+    function cloneConditionOptions(workflow) {
+        var info = getWorkflowInfo(workflow);
+        return info.conditions.map(function (condition, index) {
+            var isSupported = condition.type === 'sample_duration';
+            var hasDuration = typeof condition.durationSeconds !== 'undefined' && condition.durationSeconds !== null;
+            return {
+                key: condition.key,
+                label: (condition.key || ('condition-' + (index + 1))) + ' (' + (condition.type || 'unknown') + ')',
+                condition: condition,
+                isSupported: isSupported,
+                hasDuration: hasDuration
+            };
+        });
+    }
+
+    function cloneActionOptions(workflow) {
+        var info = getWorkflowInfo(workflow);
+        return info.actions.map(function (action, index) {
+            return {
+                index: index,
+                type: action.type,
+                command: action.command || '',
+                targetDeviceCode: action.targetDeviceCode || '',
+                label: '#' + (index + 1) + ' (' + (action.type || 'unknown') + ')',
+                isSupported: action.type === 'create_task'
+            };
+        });
+    }
+
+    function ensureCloneDevicesLoaded() {
+        if ($scope.cloneDevices.length)
+            return $q.when($scope.cloneDevices);
+        if ($scope.cloneDevicesLoading)
+            return $q.when();
+
+        $scope.cloneDevicesLoading = true;
+        return workflowApi.loadDevices().then(function (devices) {
+            $scope.cloneDevices = devices;
+            return devices;
+        }).finally(function () {
+            $scope.cloneDevicesLoading = false;
+        });
+    }
+
+    function resetCloneDialog(sourceWorkflow) {
+        var sourceInfo = getWorkflowInfo(sourceWorkflow);
+        var conditionOptions = cloneConditionOptions(sourceWorkflow);
+        var actionOptions = cloneActionOptions(sourceWorkflow);
+
+        var selectedConditionOption = null;
+        for (var i = 0; i < conditionOptions.length; i++) {
+            if (conditionOptions[i].isSupported) {
+                selectedConditionOption = conditionOptions[i];
+                break;
+            }
+        }
+        if (!selectedConditionOption && conditionOptions.length)
+            selectedConditionOption = conditionOptions[0];
+
+        var selectedActionOption = null;
+        for (var j = 0; j < actionOptions.length; j++) {
+            if (actionOptions[j].isSupported) {
+                selectedActionOption = actionOptions[j];
+                break;
+            }
+        }
+        if (!selectedActionOption && actionOptions.length)
+            selectedActionOption = actionOptions[0];
+
+        var durationValue = selectedConditionOption && selectedConditionOption.hasDuration ? Number(selectedConditionOption.condition.durationSeconds) : 0;
+        var sourceDefinitionWarning = null;
+        if (sourceWorkflow.definitionParseError)
+            sourceDefinitionWarning = 'Zdrojová workflow má neplatný definitionjson. Klonování může selhat, dokud nebude zdroj opraven.';
+
+        $scope.cloneDialog = {
+            open: true,
+            sourceWorkflow: sourceWorkflow,
+            sourceInfo: {
+                conditionOptions: conditionOptions,
+                actionOptions: actionOptions
+            },
+            sourceDefinitionWarning: sourceDefinitionWarning,
+            saving: false,
+            backendError: null,
+            validationErrors: [],
+            fieldErrors: {},
+            submitActivationAfterCreate: false,
+            targetTouched: false,
+            form: {
+                name: (sourceWorkflow.name || 'Workflow') + ' – instance',
+                description: sourceWorkflow.description || '',
+                intervalSeconds: Number(sourceWorkflow.intervalseconds || 60),
+                timezone: sourceWorkflow.timezone || 'Europe/Prague',
+                deviceCode: '',
+                targetDeviceCode: '',
+                durationSeconds: durationValue > 0 ? durationValue : '',
+                command: selectedActionOption ? (selectedActionOption.command || '') : '',
+                conditionKey: selectedConditionOption ? (selectedConditionOption.key || '') : '',
+                actionIndex: selectedActionOption ? selectedActionOption.index : 0
+            }
+        };
+    }
+
+    function selectedCloneCondition() {
+        if (!$scope.cloneDialog.sourceInfo)
+            return null;
+
+        var key = $scope.cloneDialog.form.conditionKey;
+        var options = $scope.cloneDialog.sourceInfo.conditionOptions || [];
+        for (var i = 0; i < options.length; i++) {
+            if (options[i].key === key)
+                return options[i];
+        }
+        return null;
+    }
+
+    function selectedCloneAction() {
+        if (!$scope.cloneDialog.sourceInfo)
+            return null;
+
+        var index = Number($scope.cloneDialog.form.actionIndex);
+        var options = $scope.cloneDialog.sourceInfo.actionOptions || [];
+        for (var i = 0; i < options.length; i++) {
+            if (Number(options[i].index) === index)
+                return options[i];
+        }
+        return null;
+    }
+
+    function addCloneFieldError(state, field, message) {
+        state.validationErrors.push(message);
+        if (!state.fieldErrors[field])
+            state.fieldErrors[field] = [];
+        state.fieldErrors[field].push(message);
+    }
+
+    function isIntegerNumber(value) {
+        return value !== null && value !== '' && typeof value !== 'undefined' && isFinite(Number(value)) && Number(value) % 1 === 0;
+    }
+
+    function validateCloneForm() {
+        var state = { validationErrors: [], fieldErrors: {} };
+        var form = $scope.cloneDialog.form;
+        var condition = selectedCloneCondition();
+        var action = selectedCloneAction();
+
+        if (!normalizeText(form.name))
+            addCloneFieldError(state, 'name', 'Název instance je povinný.');
+
+        if (!normalizeText(form.deviceCode))
+            addCloneFieldError(state, 'deviceCode', 'Vyberte zdrojové zařízení.');
+
+        if (!isIntegerNumber(form.durationSeconds) || Number(form.durationSeconds) < 1)
+            addCloneFieldError(state, 'durationSeconds', 'Doba platnosti musí být celé číslo alespoň 1 sekunda.');
+
+        if (normalizeText(form.intervalSeconds) && (!isIntegerNumber(form.intervalSeconds) || Number(form.intervalSeconds) < 5))
+            addCloneFieldError(state, 'intervalSeconds', 'Interval musí být celé číslo alespoň 5 sekund.');
+
+        if (!condition)
+            addCloneFieldError(state, 'conditionKey', 'Vyberte existující podmínku.');
+        else {
+            if (!condition.isSupported)
+                addCloneFieldError(state, 'conditionKey', 'Klonování podporuje pouze podmínky typu sample_duration.');
+            if (!condition.hasDuration)
+                addCloneFieldError(state, 'conditionKey', 'Vybraná podmínka neobsahuje durationSeconds, klon nelze parametrizovat.');
+        }
+
+        if (!action)
+            addCloneFieldError(state, 'actionIndex', 'Vyberte platnou akci.');
+        else if (!action.isSupported)
+            addCloneFieldError(state, 'actionIndex', 'Klonování podporuje pouze akce typu create_task.');
+
+        if (!normalizeText(form.targetDeviceCode))
+            addCloneFieldError(state, 'targetDeviceCode', 'Cílové zařízení je povinné.');
+
+        if (!normalizeText(form.command))
+            addCloneFieldError(state, 'command', 'Příkaz je povinný.');
+
+        $scope.cloneDialog.validationErrors = state.validationErrors;
+        $scope.cloneDialog.fieldErrors = state.fieldErrors;
+        return state.validationErrors.length === 0;
+    }
+
+    function buildClonePayload() {
+        var form = $scope.cloneDialog.form;
+        return {
+            name: normalizeText(form.name),
+            description: normalizeText(form.description) || null,
+            enabled: false,
+            intervalSeconds: Number(form.intervalSeconds),
+            timezone: normalizeText(form.timezone),
+            conditionKey: normalizeText(form.conditionKey),
+            deviceCode: normalizeText(form.deviceCode),
+            durationSeconds: Number(form.durationSeconds),
+            actionIndex: Number(form.actionIndex),
+            targetDeviceCode: normalizeText(form.targetDeviceCode),
+            command: normalizeText(form.command)
+        };
+    }
+
+    $scope.hasCloneFieldError = function (field) {
+        return !!($scope.cloneDialog.fieldErrors[field] && $scope.cloneDialog.fieldErrors[field].length);
+    };
+
+    $scope.getCloneFieldError = function (field) {
+        return $scope.hasCloneFieldError(field) ? $scope.cloneDialog.fieldErrors[field][0] : null;
+    };
+
+    $scope.openCloneDialog = function (workflow) {
+        resetCloneDialog(workflow);
+        ensureCloneDevicesLoaded().catch(function (error) {
+            $scope.cloneDialog.backendError = errorMessage(error);
+        });
+    };
+
+    $scope.closeCloneDialog = function () {
+        if ($scope.cloneDialog.saving)
+            return;
+        $scope.cloneDialog.open = false;
+    };
+
+    $scope.onCloneConditionChanged = function () {
+        var condition = selectedCloneCondition();
+        if (condition && condition.hasDuration)
+            $scope.cloneDialog.form.durationSeconds = Number(condition.condition.durationSeconds);
+    };
+
+    $scope.onCloneActionChanged = function () {
+        var action = selectedCloneAction();
+        if (action && action.command)
+            $scope.cloneDialog.form.command = action.command;
+    };
+
+    $scope.onCloneDeviceChanged = function () {
+        if (!$scope.cloneDialog.targetTouched)
+            $scope.cloneDialog.form.targetDeviceCode = $scope.cloneDialog.form.deviceCode;
+    };
+
+    $scope.onCloneTargetChanged = function () {
+        $scope.cloneDialog.targetTouched = true;
+    };
+
+    $scope.submitClone = function () {
+        if ($scope.cloneDialog.saving)
+            return;
+
+        $scope.cloneDialog.backendError = null;
+        if (!validateCloneForm())
+            return;
+
+        var sourceWorkflow = $scope.cloneDialog.sourceWorkflow;
+        var payload = buildClonePayload();
+
+        $scope.cloneDialog.saving = true;
+        workflowApi.clone(sourceWorkflow.id, payload).then(function (response) {
+            var status = Number(response.status);
+            if (status !== 201)
+                return $q.reject({ status: status, statusText: 'Neočekávaný stav při vytvoření klonu workflow.' });
+
+            var createdId = parseWorkflowIdFromResponse(response);
+            if (!createdId)
+                return $q.reject({ status: 201, statusText: 'Server nevrátil ID nové instance workflow.' });
+
+            return workflowApi.get(createdId).then(function (createdWorkflow) {
+                var exists = false;
+                for (var i = 0; i < $scope.workflows.length; i++) {
+                    if ($scope.workflows[i].id === createdWorkflow.id) {
+                        $scope.workflows[i] = createdWorkflow;
+                        exists = true;
+                        break;
+                    }
+                }
+
+                if (!exists)
+                    $scope.workflows.unshift(createdWorkflow);
+
+                $scope.cloneDialog.open = false;
+                $rootScope.showtoast('success', 'Nová instance workflow byla vytvořena jako vypnutá.', 'Klonování workflow');
+
+                if ($scope.cloneDialog.submitActivationAfterCreate) {
+                    $rootScope.showtoast('warning', 'Novou instanci nejprve ověřte přes dry-run a poté ji aktivujte.', 'Další krok');
+                }
+
+                $location.path('/administration/workflows/' + createdWorkflow.id + '/edit');
+            });
+        }, function (error) {
+            $scope.cloneDialog.backendError = errorMessage(error);
+        }).finally(function () {
+            $scope.cloneDialog.saving = false;
+        });
+    };
 
     $scope.load = function () {
         $scope.loading = true;
@@ -1373,7 +1843,7 @@ app.controller('workflowEditController', function ($scope, $rootScope, $routePar
     initialize();
 });
 
-app.controller('workflowRunMonitoringController', function ($scope, $rootScope, $routeParams, $location, $q, $interval, $timeout, $window, workflowApi) {
+app.controller('workflowRunMonitoringController', function ($scope, $rootScope, $routeParams, $location, $q, $interval, $timeout, $window, workflowApi, serverUpdateHub, model_iot_sample, model_iot_task, model_iot_device, model_ker_reference, model_ker_reftab) {
     $scope.packageName = 'workflowRunMonitoringController';
     $scope.controllerName = $scope.packageName;
 
@@ -1390,7 +1860,7 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     $scope.fatalUnauthorized = false;
     $scope.workflowMissing = false;
 
-    $scope.takeOptions = [25, 50, 100, 200];
+    $scope.takeOptions = [25, 50, 100, 200, 500, 1000, 5000];
     $scope.take = 50;
     $scope.autoRefreshEnabled = false;
     $scope.autoRefreshSeconds = 15;
@@ -1404,12 +1874,15 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
         { value: 'FAILED', label: 'FAILED' }
     ];
     $scope.filters = {
+        search: '',
         status: 'all',
         result: 'all',
         onlyActionCreated: false,
-        from: '',
-        to: ''
+        from: null,
+        to: null
     };
+    $scope.signalRStatus = 'Připojování';
+
     $scope.resultOptions = [
         { value: 'all', label: 'Všechny výsledky' },
         { value: 'true', label: 'SPLNĚNO' },
@@ -1418,6 +1891,7 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     ];
 
     $scope.runs = [];
+    $scope.visibleRuns = [];
     $scope.states = [];
     $scope.selectedRun = null;
     $scope.showRawSnapshot = false;
@@ -1427,6 +1901,9 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     var activeRequestNonce = 0;
     var activeRunsCancel = null;
     var activeStateCancel = null;
+    var signalRRunHandler = null;
+    var signalRStateHandler = null;
+    var signalRWorkflowHandler = null;
 
     function setSelectedWorkflow() {
         var selected = null;
@@ -1448,6 +1925,9 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     function parseFilterDate(value) {
         if (!value)
             return null;
+        if (Object.prototype.toString.call(value) === '[object Date]')
+            return isNaN(value.getTime()) ? null : value;
+
         var parsed = new Date(value);
         if (isNaN(parsed.getTime()))
             return null;
@@ -1513,6 +1993,7 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
 
     function applyLoadedRuns(runs) {
         $scope.runs = runs;
+        $scope.updateFilteredRuns();
         if ($scope.selectedRun) {
             var existing = null;
             for (var i = 0; i < runs.length; i++) {
@@ -1565,7 +2046,7 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
             activeStateCancel = null;
         }
 
-        workflowApi.listRuns($scope.selectedWorkflowId, $scope.take, activeRunsCancel.promise).then(function (runs) {
+        workflowApi.listRuns($scope.selectedWorkflowId, $scope.take, $scope.filters, activeRunsCancel.promise).then(function (runs) {
             if (requestNonce !== activeRequestNonce)
                 return;
             anySuccess = true;
@@ -1637,6 +2118,7 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     };
 
     $scope.onWorkflowChanged = function () {
+        $scope.clearFilters();
         setSelectedWorkflow();
         $scope.selectedRun = null;
         $scope.taskDetail = { loading: false, error: null, data: null };
@@ -1701,10 +2183,19 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     $scope.conditionResultForRun = function (run) {
         if (!run)
             return null;
-        if (typeof run.condition_result !== 'undefined' && run.condition_result !== null)
-            return run.condition_result;
-        if (run.snapshot)
-            return run.snapshot.result;
+
+        var snapshotResult = null;
+        if (run.snapshot && typeof run.snapshot.result !== 'undefined')
+            snapshotResult = parseNullableBoolean(run.snapshot.result);
+
+        var conditionResult = null;
+        if (typeof run.condition_result !== 'undefined')
+            conditionResult = parseNullableBoolean(run.condition_result);
+
+        if (snapshotResult !== null)
+            return snapshotResult;
+        if (conditionResult !== null)
+            return conditionResult;
         return null;
     };
 
@@ -1765,36 +2256,88 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
         });
     };
 
-    $scope.filteredRuns = function () {
-        var fromDate = parseFilterDate($scope.filters.from);
-        var toDate = parseFilterDate($scope.filters.to);
+    $scope.clearFilters = function () {
+        $scope.filters.search = '';
+        $scope.filters.status = 'all';
+        $scope.filters.result = 'all';
+        $scope.filters.onlyActionCreated = false;
+        $scope.filters.from = null;
+        $scope.filters.to = null;
+        $scope.loadMonitoring({ initial: true });
+    };
 
-        return $scope.runs.filter(function (run) {
-            if ($scope.filters.status !== 'all' && run.status !== $scope.filters.status)
+    $scope.onServerFilterChanged = function () {
+        $scope.loadMonitoring({ initial: true });
+    };
+
+    $scope.updateFilteredRuns = function () {
+        if (!angular.isArray($scope.runs) || !$scope.runs.length) {
+            $scope.visibleRuns = [];
+            return;
+        }
+
+        var filters = $scope.filters || {};
+        var search = (filters.search || '').toString().trim().toLowerCase();
+        var statusFilter = (filters.status || 'all').toString().trim().toUpperCase();
+        var resultFilter = (filters.result || 'all').toString().trim().toLowerCase();
+        var fromDate = parseFilterDate(filters.from);
+        var toDate = parseFilterDate(filters.to);
+
+        $scope.visibleRuns = $scope.runs.filter(function (run) {
+            if (!run)
+                return false;
+
+            var runStatus = (run.status || '').toString().trim().toUpperCase();
+            if (statusFilter !== 'ALL' && runStatus !== statusFilter)
                 return false;
 
             var result = $scope.conditionResultForRun(run);
-            if ($scope.filters.result === 'true' && result !== true)
+            if (resultFilter === 'true' && result !== true)
                 return false;
-            if ($scope.filters.result === 'false' && result !== false)
+            if (resultFilter === 'false' && result !== false)
                 return false;
-            if ($scope.filters.result === 'unknown' && result !== null)
-                return false;
-
-            if ($scope.filters.onlyActionCreated && run.status !== 'ACTION_CREATED')
+            if (resultFilter === 'unknown' && result !== null)
                 return false;
 
+            if (filters.onlyActionCreated && runStatus !== 'ACTION_CREATED')
+                return false;
             if (fromDate && (!run.startedAt || run.startedAt < fromDate))
                 return false;
             if (toDate && (!run.startedAt || run.startedAt > toDate))
                 return false;
 
+            if (search) {
+                var searchable = [run.id, runStatus, run.created_task_id, run.error_message, run.started_at, run.finished_at, $scope.actionText(run)].join(' ').toLowerCase();
+                if (searchable.indexOf(search) === -1)
+                    return false;
+            }
+
             return true;
         });
+
+        $scope.debugMonitoring = {
+            rawCount: $scope.runs.length,
+            visibleCount: $scope.visibleRuns.length,
+            filters: angular.copy($scope.filters),
+            results: $scope.runs.slice(0, 5).map(function (run) {
+                return {
+                    id: run.id,
+                    status: run.status,
+                    conditionResult: run.condition_result,
+                    snapshotResult: run.snapshot && run.snapshot.result,
+                    resolvedResult: $scope.conditionResultForRun(run)
+                };
+            })
+        };
+        console.debug('[WorkflowMonitoring] filtered runs', $scope.debugMonitoring);
+    };
+
+    $scope.filteredRuns = function () {
+        return $scope.visibleRuns;
     };
 
     $scope.hasTimeFilterOutsideLoadedRange = function () {
-        if (!$scope.runs.length || $scope.take >= 200)
+        if (!$scope.runs.length || $scope.take >= 5000)
             return false;
 
         var fromDate = parseFilterDate($scope.filters.from);
@@ -1826,14 +2369,20 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     };
 
     $scope.increaseTake = function () {
-        if ($scope.take >= 200)
+        if ($scope.take >= 5000)
             return;
         if ($scope.take < 50)
             $scope.take = 50;
         else if ($scope.take < 100)
             $scope.take = 100;
-        else
+        else if ($scope.take < 200)
             $scope.take = 200;
+        else if ($scope.take < 500)
+            $scope.take = 500;
+        else if ($scope.take < 1000)
+            $scope.take = 1000;
+        else
+            $scope.take = 5000;
         $scope.loadMonitoring({ initial: true });
     };
 
@@ -1869,21 +2418,90 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
 
     angular.element($window).on('keydown', onWindowKeydown);
 
-    var refreshTimer = $interval(function () {
-        if ($scope.autoRefreshEnabled && !$scope.fatalUnauthorized && $scope.selectedWorkflowId)
-            $scope.loadMonitoring({ background: true });
-    }, $scope.autoRefreshSeconds * 1000);
-
     var clockTimer = $interval(function () {
         $scope.now = new Date();
     }, 1000);
 
+    function parseSignalRMessage(message) {
+        if (typeof message !== 'string')
+            return message || null;
+        try {
+            return JSON.parse(message);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function initializeSignalRUpdates() {
+        if (!$rootScope.serverUpdateHub)
+            return;
+
+        $rootScope.serverUpdateHub.init();
+        var connection = $rootScope.serverUpdateHub.connection;
+        if (!connection)
+            return;
+
+        $scope.signalRStatus = connection.state === signalR.HubConnectionState.Connected ? 'Připojeno' : 'Připojování';
+        connection.off("iot_workflow_run");
+        connection.off("iot_workflow_state");
+        connection.off("iot_workflow");
+
+        signalRRunHandler = function (message) {
+            parseSignalRMessage(message);
+            if (!$scope.selectedWorkflowId || $scope.fatalUnauthorized)
+                return;
+            $scope.$applyAsync(function () {
+                $scope.loadMonitoring({ background: true });
+            });
+        };
+
+        signalRStateHandler = function (message) {
+            var signal = parseSignalRMessage(message);
+            if (signal && typeof signal.id !== 'undefined' && Number(signal.id) !== Number($scope.selectedWorkflowId))
+                return;
+            if (!$scope.selectedWorkflowId || $scope.fatalUnauthorized)
+                return;
+            $scope.$applyAsync(function () {
+                workflowApi.getState($scope.selectedWorkflowId).then(function (states) {
+                    $scope.states = states;
+                }, function (error) {
+                    if (error.status === 401 || error.status === 403)
+                        onAuthFailure();
+                    else
+                        $scope.stateError = errorMessage(error);
+                });
+            });
+        };
+
+        signalRWorkflowHandler = function () {
+            $scope.$applyAsync(function () {
+                $scope.reloadWorkflowList();
+            });
+        };
+
+        connection.on("iot_workflow_run", signalRRunHandler);
+        connection.on("iot_workflow_state", signalRStateHandler);
+        connection.on("iot_workflow", signalRWorkflowHandler);
+    }
+
     $scope.$on('$destroy', function () {
         cancelActiveRequests();
-        $interval.cancel(refreshTimer);
         $interval.cancel(clockTimer);
         angular.element($window).off('keydown', onWindowKeydown);
+
+        var connection = $rootScope.serverUpdateHub && $rootScope.serverUpdateHub.connection;
+        if (connection) {
+            if (signalRRunHandler)
+                connection.off("iot_workflow_run", signalRRunHandler);
+            if (signalRStateHandler)
+                connection.off("iot_workflow_state", signalRStateHandler);
+            if (signalRWorkflowHandler)
+                connection.off("iot_workflow", signalRWorkflowHandler);
+        }
     });
 
-    $scope.reloadWorkflowList();
+    initializeSignalRUpdates();
+
+    if (typeof $scope.reloadWorkflowList === 'function')
+        $scope.reloadWorkflowList();
 });
