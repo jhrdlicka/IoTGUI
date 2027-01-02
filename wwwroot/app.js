@@ -198,6 +198,7 @@ app.config(['$routeProvider', function ($routeProvider) {
         .when("/administration/workflows/:id/edit", { templateUrl: "views/workflowedit.html", controller: "workflowEditController", resolve: apiConfigurationResolve })
         .when("/administration/workflows/monitoring", { templateUrl: "views/workflowmonitoring.html", controller: "workflowRunMonitoringController", resolve: apiConfigurationResolve })
         .when("/administration/workflows/:workflowId/monitoring", { templateUrl: "views/workflowmonitoring.html", controller: "workflowRunMonitoringController", resolve: apiConfigurationResolve })
+        .when("/administration/tariff-schedule", { templateUrl: "views/iot_tariffgui.html", controller: "iotTariffScheduleController", resolve: apiConfigurationResolve })
         .when("/lights", { templateUrl: "views/iot_lightsparking.html", controller: "iot_deviceparkingspotcontroller", resolve: apiConfigurationResolve })
         // else 404
         .otherwise("/404", { templateUrl: "views/shared/404.html", controller: "commonController" });

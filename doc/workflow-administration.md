@@ -64,9 +64,10 @@ wwwroot/workflow-admin.css
 7. Vytvoření používá `POST`, editace `PUT`; po mutaci se dotáhne autoritativní detail `GET /api/workflows/{id}`.
 8. Ověření používá `POST /api/workflows/{id}/evaluate` s `dryRun: true`.
 9. Aktivace/deaktivace používá `PUT /api/workflows/{id}/enable|disable`; po úspěchu (`204`) se znovu načte detail.
-10. Klonování instance používá `POST /api/workflows/{id}/clone` a vždy odesílá `enabled: false`; po `201` se načte autoritativní detail nové workflow.
-11. Monitoring načítá paralelně historii runů (`GET /api/workflows/{id}/runs?take=`) a aktuální state (`GET /api/workflows/{id}/state`) se zachováním posledních dat při dílčím selhání. Možnost `take` je rozšířena až na 5000 záznamů. Obnovování průběžných runů a state probíhá přes SignalR události `iot_workflow_run` a `iot_workflow_state`; 15sekundový polling není použit.
-12. Detail runu umí načíst detail vytvořeného tasku přes stávající endpoint `GET /api/iot_task/{id}`.
+10. Klonování instance používá `POST /api/workflows/{id}/clone` a odesílá nový název (`{původní název} (Klon)`), stav `enabled` převzatý ze zdroje a kompatibilně i výchozí `conditionKey`/`actionIndex` ze zdroje; ostatní parametry i zařízení se kopírují ze vzoru. Po `201` se načte autoritativní detail nové workflow.
+11. Export workflow používá `POST /api/workflows/{id}/export` a backend uloží `{code}.json` do ExchangeDirectory/Workflow; FE pouze zobrazí výsledek a neleze na souborový systém. Import používá dialogový `POST /api/workflows/import/{encodedCode}`, update-or-create podle stabilního `code`.
+12. Monitoring načítá paralelně historii runů (`GET /api/workflows/{id}/runs?take=`) a aktuální state (`GET /api/workflows/{id}/state`) se zachováním posledních dat při dílčím selhání. Možnost `take` je rozšířena až na 5000 záznamů. Obnovování průběžných runů a state probíhá přes SignalR události `iot_workflow_run` a `iot_workflow_state`; 15sekundový polling není použit.
+13. Detail runu umí načíst detail vytvořeného tasku přes stávající endpoint `GET /api/iot_task/{id}`.
 
 ## Podporované podmínky
 

@@ -150,6 +150,7 @@ API routy používají resolve `apiConfigurationReady`. To zajišťuje, že se j
 | `/iot_devices` | `iot_devicecontroller` | `iot_devicesgui.html` | hlavní seznam zařízení |
 | `/iot_samples` | `iot_samplecontroller` | `iot_samplesgui.html` | samostatný seznam vzorků |
 | `/iot_tasks` | `iot_taskcontroller` | `iot_tasksgui.html` | samostatný seznam úloh |
+| `/administration/tariff-schedule` | `iotTariffScheduleController` | `iot_tariffgui.html` | ruční správa denního NT/VT kalendáře (výchozí EAN z konfigurace + volitelný override) |
 | `/lights` | `iot_deviceparkingspotcontroller` | `iot_lightsparking.html` | ovládání parkovacích světel |
 | `/ker_reftabs` | `ker_reftabcontroller` | `ker_reftabsgui.html` | číselníky |
 | `/ker_references` | `ker_referencecontroller` | `ker_referencesgui.html` | položky číselníků |
@@ -173,6 +174,7 @@ Stejný základní vzor používají:
 
 - `iot_sample`,
 - `iot_task`,
+- `iot_tariff` (tarifní kalendář NT/VT),
 - `ker_reftab`,
 - `ker_reference`.
 

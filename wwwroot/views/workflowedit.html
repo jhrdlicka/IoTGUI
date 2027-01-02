@@ -49,7 +49,15 @@
             <div class="panel-heading"><h2 class="panel-title">1. Základní nastavení</h2></div>
             <div class="panel-body">
                 <div class="row">
-                    <div class="col-md-8">
+                    <div class="col-md-4">
+                        <div class="form-group" ng-class="{'has-error': hasFieldError('code')}">
+                            <label for="workflowCode">Kód workflow *</label>
+                            <input id="workflowCode" class="form-control" type="text" ng-model="form.code" ng-change="revalidateField()" maxlength="100" required>
+                            <p class="help-block">Povolena ASCII písmena, číslice, <code>.</code>, <code>_</code>, <code>-</code>. Používá se pro export/import.</p>
+                            <p class="help-block text-danger" ng-if="hasFieldError('code')">{{getFieldError('code')}}</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
                         <div class="form-group" ng-class="{'has-error': hasFieldError('name')}">
                             <label for="workflowName">Název *</label>
                             <input id="workflowName" class="form-control" type="text" ng-model="form.name" ng-change="revalidateField()" maxlength="200" required>

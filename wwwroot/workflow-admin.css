@@ -4,6 +4,10 @@
     padding: 0 20px 30px;
 }
 
+.workflow-page--wide {
+    max-width: 1880px;
+}
+
 .workflow-page__heading,
 .workflow-toolbar,
 .workflow-card-heading,
@@ -68,13 +72,26 @@
     vertical-align: middle !important;
 }
 
+.workflow-table__name {
+    min-width: 320px;
+}
+
 .workflow-table__description {
-    max-width: 420px;
+    max-width: 620px;
     white-space: normal;
 }
 
+.workflow-table__devices {
+    min-width: 260px;
+    white-space: normal;
+}
+
+.workflow-table__devices > div + div {
+    margin-top: 3px;
+}
+
 .workflow-table__actions {
-    min-width: 320px;
+    min-width: 280px;
     text-align: right;
     white-space: nowrap;
 }
@@ -241,7 +258,12 @@
         width: 100%;
     }
 
+    .workflow-table__name {
+        min-width: 220px;
+    }
+
     .workflow-table__actions {
+        min-width: 0;
         text-align: left;
     }
 }
@@ -343,4 +365,39 @@
 
 .workflow-clone-modal__panel .workflow-form-actions {
     padding-bottom: 0;
+}
+
+.tariff-toolbar .form-group {
+    min-width: 320px;
+}
+
+.tariff-summary {
+    margin-bottom: 10px;
+}
+
+.tariff-summary__panel {
+    height: 100%;
+}
+
+.tariff-summary__json {
+    max-height: 180px;
+    margin: 0;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+
+.tariff-table__intervals {
+    min-width: 360px;
+    font-family: monospace;
+}
+
+.tariff-editor {
+    margin-top: 16px;
+}
+
+@media (max-width: 991px) {
+    .tariff-toolbar .form-group,
+    .tariff-table__intervals {
+        min-width: 0;
+    }
 }

@@ -20,6 +20,7 @@ app.factory('workflowApi', function ($http, $rootScope) {
 
     function parseWorkflow(item) {
         var workflow = angular.copy(item || {});
+        workflow.code = workflow.code || workflow.Code || '';
         workflow.definitionjson = workflow.definitionjson || workflow.definitionJson || workflow.DefinitionJson || null;
         workflow.intervalseconds = workflow.intervalseconds || workflow.intervalSeconds || workflow.IntervalSeconds || null;
         workflow.updated_at = workflow.updated_at || workflow.updatedAt || workflow.UpdatedAt || null;
@@ -257,6 +258,7 @@ app.factory('workflowApi', function ($http, $rootScope) {
                 data: { dryRun: true }
             });
         },
+        normalize: parseWorkflow,
         clone: function (id, payload) {
             return $http({
                 method: 'POST',
@@ -264,6 +266,26 @@ app.factory('workflowApi', function ($http, $rootScope) {
                 headers: { 'Content-Type': 'application/json' },
                 withCredentials: true,
                 data: payload
+            });
+        },
+        exportConfiguration: function (id) {
+            return $http({
+                method: 'POST',
+                url: apiUrl('/' + id + '/export'),
+                withCredentials: true,
+                responseType: 'blob'
+            });
+        },
+        importConfiguration: function (code) {
+            return $http({
+                method: 'POST',
+                url: apiUrl('/import/' + encodeURIComponent(code)),
+                withCredentials: true
+            }).then(function (response) {
+                var data = response.data || {};
+                if (data.workflow)
+                    data.workflow = parseWorkflow(data.workflow);
+                return response;
             });
         },
         listRuns: function (workflowId, take, filters, timeoutPromise) {
@@ -406,7 +428,7 @@ app.directive('workflowDevicePicker', function () {
     };
 });
 
-app.controller('workflowListController', function ($scope, $rootScope, $location, $q, workflowApi, guialert) {
+app.controller('workflowListController', function ($scope, $rootScope, $location, $q, $window, workflowApi, guialert) {
     $scope.packageName = 'workflowListController';
     $scope.controllerName = $scope.packageName;
     $scope.workflows = [];
@@ -417,33 +439,31 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         stateFilter: 'all'
     };
     $scope.busyId = null;
+    $scope.exchangeError = null;
+    $scope.exchangeRetryWorkflow = null;
+    $scope.exchangeDiagnostic = null;
 
-    $scope.cloneDevices = [];
-    $scope.cloneDevicesLoading = false;
     $scope.cloneDialog = {
         open: false,
         sourceWorkflow: null,
-        sourceInfo: null,
         sourceDefinitionWarning: null,
         saving: false,
         backendError: null,
         validationErrors: [],
         fieldErrors: {},
-        submitActivationAfterCreate: false,
-        targetTouched: false,
         form: {
-            name: '',
-            description: '',
-            intervalSeconds: 60,
-            timezone: 'Europe/Prague',
-            deviceCode: '',
-            targetDeviceCode: '',
-            durationSeconds: 30,
-            command: '',
-            conditionKey: '',
-            actionIndex: 0
+            name: ''
         }
     };
+
+    $scope.importDialog = {
+        open: false,
+        code: '',
+        saving: false,
+        error: null,
+        diagnostic: null
+    };
+
 
     function normalizeText(value) {
         return (value || '').toString().trim();
@@ -453,6 +473,14 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         var definition = workflow && workflow.definition ? workflow.definition : {};
         var conditions = angular.isArray(definition.conditions) ? definition.conditions : [];
         var actions = angular.isArray(definition.actions) ? definition.actions : [];
+
+        var firstDeviceCondition = null;
+        for (var k = 0; k < conditions.length; k++) {
+            if (normalizeText(conditions[k].deviceCode)) {
+                firstDeviceCondition = conditions[k];
+                break;
+            }
+        }
 
         var firstDurationCondition = null;
         for (var i = 0; i < conditions.length; i++) {
@@ -476,6 +504,7 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         return {
             conditions: conditions,
             actions: actions,
+            firstDeviceCondition: firstDeviceCondition,
             firstDurationCondition: firstDurationCondition,
             firstAction: firstAction,
             firstCreateTaskAction: firstCreateTaskAction,
@@ -489,7 +518,7 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
 
     $scope.workflowSourceDevice = function (workflow) {
         var info = getWorkflowInfo(workflow);
-        return info.firstDurationCondition && info.firstDurationCondition.deviceCode ? info.firstDurationCondition.deviceCode : '-';
+        return info.firstDeviceCondition && info.firstDeviceCondition.deviceCode ? info.firstDeviceCondition.deviceCode : '-';
     };
 
     $scope.workflowDuration = function (workflow) {
@@ -533,12 +562,18 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
     };
 
     function errorMessage(error) {
+        if (!error)
+            return 'Neznámá chyba serveru.';
         if (error.status === 401 || error.status === 403)
             return 'Nemáte oprávnění provést tuto administrativní operaci.';
         if (error.status === 404)
             return 'Požadovaná workflow nebyla nalezena.';
         if (error.data && error.data.error)
             return error.data.error;
+        if (error.data && typeof error.data === 'string')
+            return error.data;
+        if (error.data && (error.data.title || error.data.detail))
+            return error.data.detail || error.data.title;
         if (error.status === 0)
             return 'Nepodařilo se spojit se serverem.';
         return (error.status || '') + (error.statusText ? ' ' + error.statusText : ' Neočekávaná chyba serveru.');
@@ -557,76 +592,15 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         return data.id || data.Id || data.workflowId || data.workflowid || null;
     }
 
-    function cloneConditionOptions(workflow) {
-        var info = getWorkflowInfo(workflow);
-        return info.conditions.map(function (condition, index) {
-            var isSupported = condition.type === 'sample_duration';
-            var hasDuration = typeof condition.durationSeconds !== 'undefined' && condition.durationSeconds !== null;
-            return {
-                key: condition.key,
-                label: (condition.key || ('condition-' + (index + 1))) + ' (' + (condition.type || 'unknown') + ')',
-                condition: condition,
-                isSupported: isSupported,
-                hasDuration: hasDuration
-            };
-        });
-    }
+    function buildCloneName(sourceWorkflow) {
+        var sourceName = normalizeText(sourceWorkflow && sourceWorkflow.name);
+        if (!sourceName)
+            sourceName = 'Workflow';
 
-    function cloneActionOptions(workflow) {
-        var info = getWorkflowInfo(workflow);
-        return info.actions.map(function (action, index) {
-            return {
-                index: index,
-                type: action.type,
-                command: action.command || '',
-                targetDeviceCode: action.targetDeviceCode || '',
-                label: '#' + (index + 1) + ' (' + (action.type || 'unknown') + ')',
-                isSupported: action.type === 'create_task'
-            };
-        });
-    }
-
-    function ensureCloneDevicesLoaded() {
-        if ($scope.cloneDevices.length)
-            return $q.when($scope.cloneDevices);
-        if ($scope.cloneDevicesLoading)
-            return $q.when();
-
-        $scope.cloneDevicesLoading = true;
-        return workflowApi.loadDevices().then(function (devices) {
-            $scope.cloneDevices = devices;
-            return devices;
-        }).finally(function () {
-            $scope.cloneDevicesLoading = false;
-        });
+        return sourceName + ' (Klon)';
     }
 
     function resetCloneDialog(sourceWorkflow) {
-        var sourceInfo = getWorkflowInfo(sourceWorkflow);
-        var conditionOptions = cloneConditionOptions(sourceWorkflow);
-        var actionOptions = cloneActionOptions(sourceWorkflow);
-
-        var selectedConditionOption = null;
-        for (var i = 0; i < conditionOptions.length; i++) {
-            if (conditionOptions[i].isSupported) {
-                selectedConditionOption = conditionOptions[i];
-                break;
-            }
-        }
-        if (!selectedConditionOption && conditionOptions.length)
-            selectedConditionOption = conditionOptions[0];
-
-        var selectedActionOption = null;
-        for (var j = 0; j < actionOptions.length; j++) {
-            if (actionOptions[j].isSupported) {
-                selectedActionOption = actionOptions[j];
-                break;
-            }
-        }
-        if (!selectedActionOption && actionOptions.length)
-            selectedActionOption = actionOptions[0];
-
-        var durationValue = selectedConditionOption && selectedConditionOption.hasDuration ? Number(selectedConditionOption.condition.durationSeconds) : 0;
         var sourceDefinitionWarning = null;
         if (sourceWorkflow.definitionParseError)
             sourceDefinitionWarning = 'Zdrojová workflow má neplatný definitionjson. Klonování může selhat, dokud nebude zdroj opraven.';
@@ -634,56 +608,15 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         $scope.cloneDialog = {
             open: true,
             sourceWorkflow: sourceWorkflow,
-            sourceInfo: {
-                conditionOptions: conditionOptions,
-                actionOptions: actionOptions
-            },
             sourceDefinitionWarning: sourceDefinitionWarning,
             saving: false,
             backendError: null,
             validationErrors: [],
             fieldErrors: {},
-            submitActivationAfterCreate: false,
-            targetTouched: false,
             form: {
-                name: (sourceWorkflow.name || 'Workflow') + ' – instance',
-                description: sourceWorkflow.description || '',
-                intervalSeconds: Number(sourceWorkflow.intervalseconds || 60),
-                timezone: sourceWorkflow.timezone || 'Europe/Prague',
-                deviceCode: '',
-                targetDeviceCode: '',
-                durationSeconds: durationValue > 0 ? durationValue : '',
-                command: selectedActionOption ? (selectedActionOption.command || '') : '',
-                conditionKey: selectedConditionOption ? (selectedConditionOption.key || '') : '',
-                actionIndex: selectedActionOption ? selectedActionOption.index : 0
+                name: buildCloneName(sourceWorkflow)
             }
         };
-    }
-
-    function selectedCloneCondition() {
-        if (!$scope.cloneDialog.sourceInfo)
-            return null;
-
-        var key = $scope.cloneDialog.form.conditionKey;
-        var options = $scope.cloneDialog.sourceInfo.conditionOptions || [];
-        for (var i = 0; i < options.length; i++) {
-            if (options[i].key === key)
-                return options[i];
-        }
-        return null;
-    }
-
-    function selectedCloneAction() {
-        if (!$scope.cloneDialog.sourceInfo)
-            return null;
-
-        var index = Number($scope.cloneDialog.form.actionIndex);
-        var options = $scope.cloneDialog.sourceInfo.actionOptions || [];
-        for (var i = 0; i < options.length; i++) {
-            if (Number(options[i].index) === index)
-                return options[i];
-        }
-        return null;
     }
 
     function addCloneFieldError(state, field, message) {
@@ -693,68 +626,36 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         state.fieldErrors[field].push(message);
     }
 
-    function isIntegerNumber(value) {
-        return value !== null && value !== '' && typeof value !== 'undefined' && isFinite(Number(value)) && Number(value) % 1 === 0;
-    }
-
     function validateCloneForm() {
         var state = { validationErrors: [], fieldErrors: {} };
         var form = $scope.cloneDialog.form;
-        var condition = selectedCloneCondition();
-        var action = selectedCloneAction();
 
         if (!normalizeText(form.name))
-            addCloneFieldError(state, 'name', 'Název instance je povinný.');
-
-        if (!normalizeText(form.deviceCode))
-            addCloneFieldError(state, 'deviceCode', 'Vyberte zdrojové zařízení.');
-
-        if (!isIntegerNumber(form.durationSeconds) || Number(form.durationSeconds) < 1)
-            addCloneFieldError(state, 'durationSeconds', 'Doba platnosti musí být celé číslo alespoň 1 sekunda.');
-
-        if (normalizeText(form.intervalSeconds) && (!isIntegerNumber(form.intervalSeconds) || Number(form.intervalSeconds) < 5))
-            addCloneFieldError(state, 'intervalSeconds', 'Interval musí být celé číslo alespoň 5 sekund.');
-
-        if (!condition)
-            addCloneFieldError(state, 'conditionKey', 'Vyberte existující podmínku.');
-        else {
-            if (!condition.isSupported)
-                addCloneFieldError(state, 'conditionKey', 'Klonování podporuje pouze podmínky typu sample_duration.');
-            if (!condition.hasDuration)
-                addCloneFieldError(state, 'conditionKey', 'Vybraná podmínka neobsahuje durationSeconds, klon nelze parametrizovat.');
-        }
-
-        if (!action)
-            addCloneFieldError(state, 'actionIndex', 'Vyberte platnou akci.');
-        else if (!action.isSupported)
-            addCloneFieldError(state, 'actionIndex', 'Klonování podporuje pouze akce typu create_task.');
-
-        if (!normalizeText(form.targetDeviceCode))
-            addCloneFieldError(state, 'targetDeviceCode', 'Cílové zařízení je povinné.');
-
-        if (!normalizeText(form.command))
-            addCloneFieldError(state, 'command', 'Příkaz je povinný.');
+            addCloneFieldError(state, 'name', 'Název klonu je povinný.');
 
         $scope.cloneDialog.validationErrors = state.validationErrors;
         $scope.cloneDialog.fieldErrors = state.fieldErrors;
         return state.validationErrors.length === 0;
     }
 
-    function buildClonePayload() {
+    function buildClonePayload(sourceWorkflow) {
         var form = $scope.cloneDialog.form;
-        return {
+        var workflowInfo = getWorkflowInfo(sourceWorkflow);
+        var sourceCode = normalizeText(sourceWorkflow.code || sourceWorkflow.Code);
+        var cloneCode = sourceCode ? (sourceCode + '.KLON') : ('WORKFLOW.' + String(sourceWorkflow.id) + '.KLON');
+        var payload = {
+            code: cloneCode,
             name: normalizeText(form.name),
-            description: normalizeText(form.description) || null,
-            enabled: false,
-            intervalSeconds: Number(form.intervalSeconds),
-            timezone: normalizeText(form.timezone),
-            conditionKey: normalizeText(form.conditionKey),
-            deviceCode: normalizeText(form.deviceCode),
-            durationSeconds: Number(form.durationSeconds),
-            actionIndex: Number(form.actionIndex),
-            targetDeviceCode: normalizeText(form.targetDeviceCode),
-            command: normalizeText(form.command)
+            enabled: !!sourceWorkflow.enabled
         };
+
+        if (workflowInfo.conditions.length && normalizeText(workflowInfo.conditions[0].key))
+            payload.conditionKey = normalizeText(workflowInfo.conditions[0].key);
+
+        if (workflowInfo.actions.length)
+            payload.actionIndex = 0;
+
+        return payload;
     }
 
     $scope.hasCloneFieldError = function (field) {
@@ -767,36 +668,12 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
 
     $scope.openCloneDialog = function (workflow) {
         resetCloneDialog(workflow);
-        ensureCloneDevicesLoaded().catch(function (error) {
-            $scope.cloneDialog.backendError = errorMessage(error);
-        });
     };
 
     $scope.closeCloneDialog = function () {
         if ($scope.cloneDialog.saving)
             return;
         $scope.cloneDialog.open = false;
-    };
-
-    $scope.onCloneConditionChanged = function () {
-        var condition = selectedCloneCondition();
-        if (condition && condition.hasDuration)
-            $scope.cloneDialog.form.durationSeconds = Number(condition.condition.durationSeconds);
-    };
-
-    $scope.onCloneActionChanged = function () {
-        var action = selectedCloneAction();
-        if (action && action.command)
-            $scope.cloneDialog.form.command = action.command;
-    };
-
-    $scope.onCloneDeviceChanged = function () {
-        if (!$scope.cloneDialog.targetTouched)
-            $scope.cloneDialog.form.targetDeviceCode = $scope.cloneDialog.form.deviceCode;
-    };
-
-    $scope.onCloneTargetChanged = function () {
-        $scope.cloneDialog.targetTouched = true;
     };
 
     $scope.submitClone = function () {
@@ -808,7 +685,7 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
             return;
 
         var sourceWorkflow = $scope.cloneDialog.sourceWorkflow;
-        var payload = buildClonePayload();
+        var payload = buildClonePayload(sourceWorkflow);
 
         $scope.cloneDialog.saving = true;
         workflowApi.clone(sourceWorkflow.id, payload).then(function (response) {
@@ -834,12 +711,7 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
                     $scope.workflows.unshift(createdWorkflow);
 
                 $scope.cloneDialog.open = false;
-                $rootScope.showtoast('success', 'Nová instance workflow byla vytvořena jako vypnutá.', 'Klonování workflow');
-
-                if ($scope.cloneDialog.submitActivationAfterCreate) {
-                    $rootScope.showtoast('warning', 'Novou instanci nejprve ověřte přes dry-run a poté ji aktivujte.', 'Další krok');
-                }
-
+                $rootScope.showtoast('success', 'Workflow bylo úspěšně naklonováno.', 'Klonování workflow');
                 $location.path('/administration/workflows/' + createdWorkflow.id + '/edit');
             });
         }, function (error) {
@@ -904,6 +776,215 @@ app.controller('workflowListController', function ($scope, $rootScope, $location
         }, function (error) {
             showError(error, 'Smazání workflow');
         }).finally(function () {
+            $scope.busyId = null;
+        });
+    };
+
+    function workflowCode(workflow) {
+        return normalizeText(workflow && (workflow.code || workflow.Code));
+    }
+
+    function serverDiagnostic(error) {
+        if (!error)
+            return null;
+        if (error.data && error.data.error)
+            return error.data.error;
+        if (error.data && error.data.detail)
+            return error.data.detail;
+        if (error.data && typeof error.data === 'string')
+            return error.data;
+        return error.statusText || null;
+    }
+
+    $scope.exportConfiguration = function (workflow) {
+        if ($scope.busyId)
+            return;
+
+        $scope.exchangeError = null;
+        $scope.exchangeRetryWorkflow = null;
+        $scope.exchangeDiagnostic = null;
+        var code = workflowCode(workflow);
+        $scope.busyId = workflow.id;
+        workflowApi.exportConfiguration(workflow.id).then(function (response) {
+            var filename = code ? (code + '.json') : 'Workflow.json';
+            var disposition = response.headers && response.headers('content-disposition');
+            if (disposition) {
+                var filenameMatch = disposition.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+                if (filenameMatch)
+                    filename = decodeURIComponent(filenameMatch[1] || filenameMatch[2]);
+            }
+
+            var blob = response.data instanceof $window.Blob
+                ? response.data
+                : new $window.Blob([response.data], { type: 'application/json;charset=utf-8' });
+
+            var returnedCode = filename.replace(/\.json$/i, '');
+
+            function downloadFallback(validatedFilename, validatedBlob) {
+                var url = $window.URL.createObjectURL(validatedBlob);
+                var link = $window.document.createElement('a');
+                link.href = url;
+                link.download = validatedFilename;
+                $window.document.body.appendChild(link);
+                link.click();
+                $window.document.body.removeChild(link);
+                $window.URL.revokeObjectURL(url);
+            }
+
+            function saveExportBlob(validatedBlob, validatedFilename, validatedCode) {
+                if (typeof $window.showSaveFilePicker === 'function') {
+                    $window.showSaveFilePicker({
+                        suggestedName: validatedFilename,
+                        types: [{
+                            description: 'Workflow JSON',
+                            accept: { 'application/json': ['.json'] }
+                        }]
+                    }).then(function (fileHandle) {
+                        return fileHandle.createWritable().then(function (writable) {
+                            return writable.write(validatedBlob).then(function () {
+                                return writable.close();
+                            });
+                        });
+                    }).then(function () {
+                        $rootScope.showtoast('success', 'Workflow ' + validatedCode + ' byl uložen jako ' + validatedFilename, 'Workflow export');
+                    }, function (saveError) {
+                        if (saveError && saveError.name === 'AbortError')
+                            return;
+
+                        $scope.exchangeDiagnostic = serverDiagnostic(saveError);
+                        downloadFallback(validatedFilename, validatedBlob);
+                        $rootScope.showtoast('warning', 'Zápis přes výběr souboru selhal; soubor byl stažen klasicky.', 'Workflow export');
+                    });
+                } else {
+                    downloadFallback(validatedFilename, validatedBlob);
+                    $rootScope.showtoast('success', 'Workflow ' + validatedCode + ' byl exportován. Soubor: ' + validatedFilename, 'Workflow export');
+                }
+            }
+
+            var reader = new $window.FileReader();
+            reader.onload = function () {
+                try {
+                    var parsed = JSON.parse(reader.result);
+                    if (!parsed || typeof parsed !== 'object' || !parsed.code || !parsed.name || typeof parsed.definition === 'undefined') {
+                        $scope.$applyAsync(function () {
+                            $scope.exchangeError = 'Server vrátil starý nebo neplatný exportní payload místo konfigurace workflow.';
+                            $scope.exchangeRetryWorkflow = workflow;
+                            $rootScope.showtoast('error', $scope.exchangeError, 'Workflow export');
+                        });
+                        return;
+                    }
+
+                    saveExportBlob(blob, filename, returnedCode);
+                } catch (parseError) {
+                    $scope.$applyAsync(function () {
+                        $scope.exchangeError = 'Export se nepodařil: server vrátil neplatný JSON soubor.';
+                        $scope.exchangeRetryWorkflow = workflow;
+                        $rootScope.showtoast('error', $scope.exchangeError, 'Workflow export');
+                    });
+                }
+            };
+            reader.onerror = function () {
+                $scope.$applyAsync(function () {
+                    $scope.exchangeError = 'Export se nepodařil: odpověď souboru nebylo možné přečíst.';
+                    $scope.exchangeRetryWorkflow = workflow;
+                    $rootScope.showtoast('error', $scope.exchangeError, 'Workflow export');
+                });
+            };
+            reader.readAsText(blob);
+        }, function (error) {
+            if (error.status === 404) {
+                $scope.workflows = $scope.workflows.filter(function (item) { return item.id !== workflow.id; });
+                $scope.exchangeError = 'Workflow již neexistuje; byl odstraněn ze seznamu.';
+            } else if (error.status === 400) {
+                $scope.exchangeError = errorMessage(error);
+            } else if (error.status === 0) {
+                $scope.exchangeError = 'Server pro export workflow není dostupný.';
+            } else {
+                $scope.exchangeError = 'Export workflow se nepodařil.';
+                $scope.exchangeDiagnostic = serverDiagnostic(error);
+            }
+            $scope.exchangeRetryWorkflow = workflow;
+            $rootScope.showtoast('error', $scope.exchangeError, 'Export workflow');
+        }).finally(function () {
+            $scope.busyId = null;
+        });
+    };
+
+    $scope.openImportDialog = function () {
+        if ($scope.busyId)
+            return;
+
+        $scope.importDialog = {
+            open: true,
+            code: '',
+            saving: false,
+            error: null,
+            diagnostic: null
+        };
+    };
+
+    $scope.closeImportDialog = function () {
+        if ($scope.importDialog.saving)
+            return;
+        $scope.importDialog.open = false;
+    };
+
+    $scope.submitImport = function () {
+        if ($scope.importDialog.saving)
+            return;
+
+        var code = normalizeText($scope.importDialog.code);
+        $scope.importDialog.error = null;
+        $scope.importDialog.diagnostic = null;
+
+        if (!code) {
+            $scope.importDialog.error = 'Zadejte kód workflow.';
+            return;
+        }
+        if (code.length > 100) {
+            $scope.importDialog.error = 'Kód workflow smí mít maximálně 100 znaků.';
+            return;
+        }
+        if (!/^[A-Za-z0-9_.-]+$/.test(code)) {
+            $scope.importDialog.error = 'Kód workflow může obsahovat pouze ASCII písmena, číslice, tečku, podtržítko a pomlčku.';
+            return;
+        }
+
+        $scope.importDialog.saving = true;
+        $scope.busyId = 'import';
+        workflowApi.importConfiguration(code).then(function (response) {
+            var data = response.data || {};
+            var importedWorkflow = data.workflow ? workflowApi.normalize(data.workflow) : null;
+            if (importedWorkflow) {
+                var found = false;
+                for (var i = 0; i < $scope.workflows.length; i++) {
+                    if (String($scope.workflows[i].id) === String(importedWorkflow.id)) {
+                        $scope.workflows[i] = importedWorkflow;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                    $scope.workflows.unshift(importedWorkflow);
+            }
+
+            $scope.importDialog.open = false;
+            $rootScope.showtoast('success', 'Workflow ' + code + ' byl importován.', 'Workflow import');
+        }, function (error) {
+            if (error.status === 404)
+                $scope.importDialog.error = 'Soubor ' + code + '.json nebyl nalezen ve workflow konfiguračním adresáři.';
+            else if (error.status === 400)
+                $scope.importDialog.error = errorMessage(error);
+            else if (error.status === 409)
+                $scope.importDialog.error = errorMessage(error) || 'Konflikt workflow code.';
+            else if (error.status === 0)
+                $scope.importDialog.error = 'Server pro import workflow není dostupný.';
+            else {
+                $scope.importDialog.error = 'Import workflow se nepodařil.';
+                $scope.importDialog.diagnostic = serverDiagnostic(error);
+            }
+        }).finally(function () {
+            $scope.importDialog.saving = false;
             $scope.busyId = null;
         });
     };
@@ -1135,6 +1216,7 @@ app.controller('workflowEditController', function ($scope, $rootScope, $routePar
 
     function newForm() {
         return {
+            code: '',
             name: '',
             description: '',
             enabled: false,
@@ -1165,6 +1247,7 @@ app.controller('workflowEditController', function ($scope, $rootScope, $routePar
             definition.trigger.cooldownSeconds = 3600;
 
         return {
+            code: workflow.code || workflow.Code || '',
             name: workflow.name || '',
             description: workflow.description || '',
             enabled: !!workflow.enabled,
@@ -1226,6 +1309,7 @@ app.controller('workflowEditController', function ($scope, $rootScope, $routePar
 
     $scope.buildPayload = function () {
         return stripUi({
+            code: ($scope.form.code || '').trim(),
             name: ($scope.form.name || '').trim(),
             description: $scope.form.description || '',
             enabled: !!$scope.form.enabled,
@@ -1297,6 +1381,13 @@ app.controller('workflowEditController', function ($scope, $rootScope, $routePar
         var supportedTriggerModes = ['on_transition', 'while_true'];
         var supportedDirection = ['any', 'rising', 'falling'];
         var supportedAggregates = ['average', 'minimum', 'min', 'maximum', 'max', 'sum'];
+
+        if (!payload.code)
+            addValidationError(state, 'code', 'Kód workflow je povinný.');
+        else if (payload.code.length > 100)
+            addValidationError(state, 'code', 'Kód workflow smí mít maximálně 100 znaků.');
+        else if (!/^[A-Za-z0-9_.-]+$/.test(payload.code))
+            addValidationError(state, 'code', 'Kód workflow může obsahovat pouze ASCII písmena, číslice, tečku, podtržítko a pomlčku.');
 
         if (!payload.name)
             addValidationError(state, 'name', 'Název je povinný.');
@@ -1905,10 +1996,29 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     var signalRStateHandler = null;
     var signalRWorkflowHandler = null;
 
+    function normalizeWorkflowId(workflowId) {
+        var parsedId = Number(workflowId);
+        return isNaN(parsedId) ? null : parsedId;
+    }
+
+    function hasWorkflowById(workflowId) {
+        var normalizedWorkflowId = normalizeWorkflowId(workflowId);
+        if (normalizedWorkflowId === null)
+            return false;
+
+        for (var i = 0; i < $scope.workflows.length; i++) {
+            if (normalizeWorkflowId($scope.workflows[i].id) === normalizedWorkflowId)
+                return true;
+        }
+
+        return false;
+    }
+
     function setSelectedWorkflow() {
         var selected = null;
+        var normalizedSelectedId = normalizeWorkflowId($scope.selectedWorkflowId);
         for (var i = 0; i < $scope.workflows.length; i++) {
-            if (Number($scope.workflows[i].id) === Number($scope.selectedWorkflowId)) {
+            if (normalizeWorkflowId($scope.workflows[i].id) === normalizedSelectedId) {
                 selected = $scope.workflows[i];
                 break;
             }
@@ -2101,11 +2211,22 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
         $scope.loadingWorkflows = true;
         workflowApi.list().then(function (workflows) {
             $scope.workflows = workflows;
-            if (!$scope.selectedWorkflowId && workflows.length)
-                $scope.selectedWorkflowId = workflows[0].id;
+
+            if (!workflows.length) {
+                $scope.selectedWorkflowId = null;
+                $scope.selectedWorkflow = null;
+                $scope.runs = [];
+                $scope.states = [];
+                return;
+            }
+
+            if (!hasWorkflowById($scope.selectedWorkflowId))
+                $scope.selectedWorkflowId = normalizeWorkflowId(workflows[0].id);
+            else
+                $scope.selectedWorkflowId = normalizeWorkflowId($scope.selectedWorkflowId);
 
             setSelectedWorkflow();
-            if ($scope.selectedWorkflowId)
+            if ($scope.selectedWorkflowId !== null)
                 $scope.loadMonitoring({ initial: true });
         }, function (error) {
             if (error.status === 401 || error.status === 403)
@@ -2117,8 +2238,22 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
         });
     };
 
-    $scope.onWorkflowChanged = function () {
-        $scope.clearFilters();
+    function resetFilters() {
+        $scope.filters.search = '';
+        $scope.filters.status = 'all';
+        $scope.filters.result = 'all';
+        $scope.filters.onlyActionCreated = false;
+        $scope.filters.from = null;
+        $scope.filters.to = null;
+    }
+
+    $scope.onWorkflowChanged = function (workflowId) {
+        var normalizedWorkflowId = normalizeWorkflowId(typeof workflowId === 'undefined' ? $scope.selectedWorkflowId : workflowId);
+        if (normalizedWorkflowId === null)
+            return;
+
+        $scope.selectedWorkflowId = normalizedWorkflowId;
+        resetFilters();
         setSelectedWorkflow();
         $scope.selectedRun = null;
         $scope.taskDetail = { loading: false, error: null, data: null };
@@ -2257,12 +2392,7 @@ app.controller('workflowRunMonitoringController', function ($scope, $rootScope, 
     };
 
     $scope.clearFilters = function () {
-        $scope.filters.search = '';
-        $scope.filters.status = 'all';
-        $scope.filters.result = 'all';
-        $scope.filters.onlyActionCreated = false;
-        $scope.filters.from = null;
-        $scope.filters.to = null;
+        resetFilters();
         $scope.loadMonitoring({ initial: true });
     };
 

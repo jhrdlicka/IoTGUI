@@ -1,0 +1,126 @@
+<div class="workflow-page workflow-page--wide tariff-page">
+    <div class="workflow-page__heading">
+        <div>
+            <h1>Tarifní kalendář (NT/VT)</h1>
+            <p>Ruční správa denních tarifních intervalů NT/VT.</p>
+        </div>
+    </div>
+
+    <div class="alert alert-danger" ng-if="fatalError">{{fatalError}}</div>
+
+    <div class="workflow-toolbar tariff-toolbar">
+        <button class="btn btn-primary workflow-toolbar__refresh" type="button" ng-click="loadSchedule()" ng-disabled="loadingSchedule">{{loadingSchedule ? 'Načítám...' : 'Načíst dny'}}</button>
+        <button class="btn btn-default workflow-toolbar__refresh" type="button" ng-click="startCreate()">Nový den</button>
+    </div>
+
+    <div class="alert alert-warning" ng-if="scheduleError">{{scheduleError}}</div>
+
+    <div class="row tariff-summary" ng-if="hasLoadedSchedule && !scheduleError">
+        <div class="col-md-6">
+            <div class="panel panel-default tariff-summary__panel">
+                <div class="panel-heading"><strong>Aktuální tarif</strong></div>
+                <div class="panel-body">
+                    <div class="text-muted" ng-if="loadingCurrent">Načítám...</div>
+                    <div class="text-warning" ng-if="currentError">{{currentError}}</div>
+                    <pre class="tariff-summary__json" ng-if="!loadingCurrent && !currentError && currentInfo">{{currentInfo | json}}</pre>
+                    <div class="text-muted" ng-if="!loadingCurrent && !currentError && !currentInfo">Bez dat</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="panel panel-default tariff-summary__panel">
+                <div class="panel-heading"><strong>Další změna</strong></div>
+                <div class="panel-body">
+                    <div class="text-muted" ng-if="loadingNextChange">Načítám...</div>
+                    <div class="text-warning" ng-if="nextChangeError">{{nextChangeError}}</div>
+                    <pre class="tariff-summary__json" ng-if="!loadingNextChange && !nextChangeError && nextChangeInfo">{{nextChangeInfo | json}}</pre>
+                    <div class="text-muted" ng-if="!loadingNextChange && !nextChangeError && !nextChangeInfo">Bez dat</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="workflow-empty" ng-if="hasLoadedSchedule && !days.length && !loadingSchedule && !scheduleError">
+        <h3>Nejsou žádné tarifní dny</h3>
+        <p>Vytvořte nový den přes formulář níže.</p>
+    </div>
+
+    <div class="table-responsive" ng-if="days.length">
+        <table class="table table-hover workflow-table tariff-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>HDO kód</th>
+                    <th>Datum</th>
+                    <th>NT intervaly</th>
+                    <th>Timezone</th>
+                    <th class="workflow-table__actions">Akce</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr ng-repeat="day in days track by day.id">
+                    <td>{{day.id}}</td>
+                    <td>{{day.hdoCode || '-'}}</td>
+                    <td>{{day.validDate || '-'}}</td>
+                    <td class="tariff-table__intervals">{{day.ntIntervals || '-'}}</td>
+                    <td>{{day.timezone || '-'}}</td>
+                    <td class="workflow-table__actions">
+                        <button class="btn btn-xs btn-primary" type="button" ng-click="startEdit(day)">Upravit</button>
+                        <button class="btn btn-xs btn-danger" type="button" ng-click="deleteDay(day)" ng-disabled="saving">Smazat</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <section class="panel panel-default workflow-section tariff-editor">
+        <div class="panel-heading">
+            <h2 class="panel-title">{{editor.id ? ('Editace dne #' + editor.id) : 'Nový tarifní den'}}</h2>
+        </div>
+        <div class="panel-body">
+            <div class="alert alert-danger" ng-if="formErrors.length">
+                <strong>Formulář obsahuje chyby:</strong>
+                <ul>
+                    <li ng-repeat="error in formErrors track by $index">{{error}}</li>
+                </ul>
+            </div>
+            <div class="alert alert-danger" ng-if="saveError">{{saveError}}</div>
+
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label for="editorHdo">HDO kód</label>
+                        <input id="editorHdo" class="form-control" type="text" ng-model="editor.hdoCode">
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label for="editorDate">Datum *</label>
+                        <input id="editorDate" class="form-control" type="date" ng-model="editor.validDate">
+                    </div>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-8">
+                    <div class="form-group">
+                        <label for="editorIntervals">NT intervaly *</label>
+                        <input id="editorIntervals" class="form-control" type="text" ng-model="editor.ntIntervals" placeholder="00:00-06:00;07:00-09:00;10:00-13:00">
+                        <p class="help-block">Formát: <code>HH:mm-HH:mm;HH:mm-HH:mm</code> (oddělovač <code>;</code>).</p>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="form-group">
+                        <label for="editorTimezone">Timezone *</label>
+                        <input id="editorTimezone" class="form-control" type="text" ng-model="editor.timezone" placeholder="Europe/Prague">
+                    </div>
+                </div>
+            </div>
+
+            <div class="workflow-form-actions">
+                <button class="btn btn-default" type="button" ng-click="startCreate()" ng-disabled="saving">Vyčistit</button>
+                <button class="btn btn-success" type="button" ng-click="saveDay()" ng-disabled="saving">{{saving ? 'Ukládám...' : (editor.id ? 'Uložit změny' : 'Vytvořit den')}}</button>
+            </div>
+        </div>
+    </section>
+</div>
